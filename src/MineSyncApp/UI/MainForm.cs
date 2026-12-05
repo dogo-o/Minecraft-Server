@@ -37,9 +37,13 @@ namespace MineSyncApp.UI
         private ToolStripMenuItem _trayMenuRestart;
         private ToolStripMenuItem _trayMenuStop;
 
-        // Tooltips (including disabled buttons)
+        // Tooltips (including delayed hover on disabled buttons)
         private readonly ToolTip _toolTip = new ToolTip();
         private readonly Dictionary<Control, string> _buttonTooltips = new Dictionary<Control, string>();
+        private readonly Timer _disabledTipTimer = new Timer();
+        private Control _pendingDisabledControl;
+        private Control _pendingDisabledHost;
+        private Point _pendingDisabledPos;
         private Control _lastDisabledHoverControl;
 
         // Sidebar & Header Controls
@@ -131,9 +135,24 @@ namespace MineSyncApp.UI
             _engine.OnProgress += Engine_OnProgress;
 
             _toolTip.AutoPopDelay = 12000;
-            _toolTip.InitialDelay = 250;
-            _toolTip.ReshowDelay = 100;
+            _toolTip.InitialDelay = 1200;
+            _toolTip.ReshowDelay = 900;
             _toolTip.ShowAlways = true;
+
+            _disabledTipTimer.Interval = 1200;
+            _disabledTipTimer.Tick += delegate
+            {
+                _disabledTipTimer.Stop();
+                if (_pendingDisabledControl != null && _pendingDisabledHost != null && !_pendingDisabledControl.Enabled)
+                {
+                    string tip;
+                    if (_buttonTooltips.TryGetValue(_pendingDisabledControl, out tip))
+                    {
+                        _lastDisabledHoverControl = _pendingDisabledControl;
+                        _toolTip.Show(tip, _pendingDisabledHost, _pendingDisabledPos.X + 12, _pendingDisabledPos.Y + 18, 10000);
+                    }
+                }
+            };
 
             InitializeWindow();
             InitializeTray();
@@ -266,26 +285,41 @@ namespace MineSyncApp.UI
             container.MouseMove += delegate(object s, MouseEventArgs e)
             {
                 Control child = container.GetChildAtPoint(e.Location);
-                if (child != null && !child.Enabled)
+                if (child != null && !child.Enabled && _buttonTooltips.ContainsKey(child))
                 {
-                    if (_lastDisabledHoverControl != child)
+                    if (_lastDisabledHoverControl == child)
                     {
-                        _lastDisabledHoverControl = child;
-                        string tip;
-                        if (_buttonTooltips.TryGetValue(child, out tip))
-                        {
-                            _toolTip.Show(tip, container, e.X + 12, e.Y + 18, 9000);
-                        }
+                        return;
+                    }
+                    if (_pendingDisabledControl != child)
+                    {
+                        _toolTip.Hide(container);
+                        _pendingDisabledControl = child;
+                        _pendingDisabledHost = container;
+                        _pendingDisabledPos = e.Location;
+                        _disabledTipTimer.Stop();
+                        _disabledTipTimer.Start();
+                    }
+                    else
+                    {
+                        _pendingDisabledPos = e.Location;
                     }
                 }
-                else if (_lastDisabledHoverControl != null)
+                else
                 {
-                    _lastDisabledHoverControl = null;
-                    _toolTip.Hide(container);
+                    _disabledTipTimer.Stop();
+                    _pendingDisabledControl = null;
+                    if (_lastDisabledHoverControl != null)
+                    {
+                        _lastDisabledHoverControl = null;
+                        _toolTip.Hide(container);
+                    }
                 }
             };
             container.MouseLeave += delegate
             {
+                _disabledTipTimer.Stop();
+                _pendingDisabledControl = null;
                 if (_lastDisabledHoverControl != null)
                 {
                     _lastDisabledHoverControl = null;
@@ -351,6 +385,11 @@ namespace MineSyncApp.UI
                 _pollTimer.Stop();
                 _pollTimer.Dispose();
             }
+            if (_disabledTipTimer != null)
+            {
+                _disabledTipTimer.Stop();
+                _disabledTipTimer.Dispose();
+            }
             if (_trayIcon != null)
             {
                 _trayIcon.Visible = false;
@@ -377,11 +416,11 @@ namespace MineSyncApp.UI
             _sidebarPanel.Controls.Add(lblBrand);
             _sidebarPanel.Controls.Add(lblBrandSub);
 
-            AddNavButton("dashboard", "Dashboard", 82, "Painel principal para iniciar, reiniciar, parar e acompanhar o servidor.");
-            AddNavButton("console", "Console & RCON", 126, "Visualize logs completos do Minecraft ou Playit.gg e envie comandos como /op nick.");
-            AddNavButton("players", "Jogadores", 170, "Veja estatísticas dos jogadores e gerencie OP, Whitelist, Gamemode e Kick.");
-            AddNavButton("backups", "Backups & Nuvem", 214, "Gerencie backups locais e no Google Drive, reconecte o Drive ou destrave lock.txt.");
-            AddNavButton("config", "Configurações", 258, "Escolha presets de PC, edite RAM, tipo do servidor, propriedades do mundo ou restaure o padrão.");
+            AddNavButton("dashboard", "Dashboard", 82);
+            AddNavButton("console", "Console & RCON", 126);
+            AddNavButton("players", "Jogadores", 170);
+            AddNavButton("backups", "Backups & Nuvem", 214);
+            AddNavButton("config", "Configurações", 258);
 
             // Sidebar footer
             Panel sideFooter = new Panel();
@@ -402,7 +441,6 @@ namespace MineSyncApp.UI
             btnExitSide.Size = new Size(194, 32);
             btnExitSide.Location = new Point(2, 82);
             btnExitSide.Font = Theme.FontSmall;
-            SetTip(btnExitSide, "Encerra o aplicativo MineSync Pro completamente (diferente do X, que apenas minimiza para a bandeja).");
             btnExitSide.Click += delegate { ExitApplication(); };
 
             sideFooter.Controls.Add(_lblDockerSide);
@@ -453,7 +491,6 @@ namespace MineSyncApp.UI
             _btnPlayitPill.Size = new Size(148, 32);
             _btnPlayitPill.Font = Theme.FontSmall;
             _btnPlayitPill.Margin = new Padding(4, 0, 4, 0);
-            SetTip(_btnPlayitPill, "Mostra o endereço público do túnel Playit.gg. Clique quando estiver online para copiar o IP.");
             _btnPlayitPill.Click += delegate
             {
                 if (!string.IsNullOrEmpty(_currentPlayitAddress))
@@ -464,15 +501,12 @@ namespace MineSyncApp.UI
             };
 
             _lblResourcesPill = CreatePillLabel("CPU/RAM: —", 125);
-            SetTip(_lblResourcesPill, "Uso atual de processador e memória RAM do container mc_server.");
             _lblLockPill = CreatePillLabel("Trava: —", 120);
-            SetTip(_lblLockPill, "Indica se o mundo está livre ou trancado (lock.txt) em uso por algum PC.");
 
             _btnSoundToggle = Theme.CreateButton("Som: ON", Theme.BgElevated, Theme.Emerald);
             _btnSoundToggle.Size = new Size(74, 32);
             _btnSoundToggle.Font = Theme.FontSmall;
             _btnSoundToggle.Margin = new Padding(4, 0, 4, 0);
-            SetTip(_btnSoundToggle, "Ativa ou silencia o alerta sonoro quando o servidor terminar de carregar.");
             _btnSoundToggle.Click += delegate
             {
                 _soundEnabled = !_soundEnabled;
@@ -484,7 +518,6 @@ namespace MineSyncApp.UI
             btnRefreshTop.Size = new Size(80, 32);
             btnRefreshTop.Font = Theme.FontSmall;
             btnRefreshTop.Margin = new Padding(4, 0, 0, 0);
-            SetTip(btnRefreshTop, "Atualiza imediatamente o status do Docker, do servidor Minecraft e do Google Drive.");
             btnRefreshTop.Click += async delegate { await RefreshAllAsync(true); };
 
             pillsFlow.Controls.Add(_btnPlayitPill);
@@ -520,7 +553,7 @@ namespace MineSyncApp.UI
             this.Controls.Add(_sidebarPanel);
         }
 
-        private void AddNavButton(string key, string label, int top, string tooltip)
+        private void AddNavButton(string key, string label, int top)
         {
             Button btn = new Button();
             btn.Text = "  " + label;
@@ -532,7 +565,6 @@ namespace MineSyncApp.UI
             btn.FlatAppearance.BorderSize = 0;
             btn.Font = Theme.FontBold;
             btn.Cursor = Cursors.Hand;
-            SetTip(btn, tooltip);
             btn.Click += delegate { SwitchTab(key); };
             _sidebarPanel.Controls.Add(btn);
             _navButtons[key] = btn;
@@ -740,7 +772,6 @@ namespace MineSyncApp.UI
             Button btnCheckDrive = Theme.CreateButton("Checar Agora", Theme.BgElevated, Theme.TextPrimary);
             btnCheckDrive.Size = new Size(108, 30);
             btnCheckDrive.Font = Theme.FontSmall;
-            SetTip(btnCheckDrive, "Consulta agora o Google Drive para atualizar datas do save, trava lock.txt e espaço disponível.");
             btnCheckDrive.Click += async delegate { await RefreshAllAsync(true); };
 
             TableLayoutPanel infoGrid = new TableLayoutPanel();
@@ -787,7 +818,6 @@ namespace MineSyncApp.UI
             Button btnExpandConsole = Theme.CreateButton("Abrir Console Completo", Theme.BgElevated, Theme.Cyan);
             btnExpandConsole.Size = new Size(168, 30);
             btnExpandConsole.Font = Theme.FontSmall;
-            SetTip(btnExpandConsole, "Abre a aba Console & RCON em tela cheia com filtro de logs.");
             btnExpandConsole.Click += delegate { SwitchTab("console"); };
 
             _rtbDashLog = new RichTextBox();
@@ -875,7 +905,6 @@ namespace MineSyncApp.UI
             btnSend.Dock = DockStyle.Fill;
             btnSend.Margin = new Padding(0);
             btnSend.Height = 32;
-            SetTip(btnSend, "Envia o comando digitado para o servidor Minecraft via RCON (aceita com ou sem '/' no início).");
             btnSend.Click += async delegate { await onSendAsync(); };
 
             bar.Controls.Add(lblPrompt, 0, 0);
@@ -942,7 +971,6 @@ namespace MineSyncApp.UI
             btnRefreshLogs.Size = new Size(120, 32);
             btnRefreshLogs.Font = Theme.FontSmall;
             btnRefreshLogs.Margin = new Padding(0, 2, 0, 0);
-            SetTip(btnRefreshLogs, "Recarrega as últimas 200 linhas do log do servidor Minecraft ou do túnel Playit.gg.");
             btnRefreshLogs.Click += async delegate { await RefreshLogsTabAsync(); };
 
             filterRow.Controls.Add(_cbLogSource);
@@ -1018,7 +1046,6 @@ namespace MineSyncApp.UI
             Button btnOp = Theme.CreateButton("Alternar OP", Theme.BgElevated, Theme.Emerald);
             btnOp.Size = new Size(118, 34);
             btnOp.Margin = new Padding(0, 0, 6, 0);
-            SetTip(btnOp, "Concede ou remove permissão de administrador (OP nível 4) ao jogador selecionado.");
             btnOp.Click += async delegate
             {
                 PlayerInfo p = GetSelectedPlayer();
@@ -1029,7 +1056,6 @@ namespace MineSyncApp.UI
             Button btnWl = Theme.CreateButton("Alternar Whitelist", Theme.BgElevated, Theme.Cyan);
             btnWl.Size = new Size(142, 34);
             btnWl.Margin = new Padding(0, 0, 8, 0);
-            SetTip(btnWl, "Adiciona ou remove o jogador selecionado da lista de permissão (whitelist.json).");
             btnWl.Click += async delegate
             {
                 PlayerInfo p = GetSelectedPlayer();
@@ -1046,7 +1072,6 @@ namespace MineSyncApp.UI
             Button btnGm = Theme.CreateButton("Aplicar Gamemode", Theme.BgElevated, Theme.TextPrimary);
             btnGm.Size = new Size(138, 34);
             btnGm.Margin = new Padding(0, 0, 6, 0);
-            SetTip(btnGm, "Altera imediatamente o modo de jogo (Survival, Creative, Spectator, Adventure) do jogador online selecionado.");
             btnGm.Click += async delegate
             {
                 PlayerInfo p = GetSelectedPlayer();
@@ -1057,7 +1082,6 @@ namespace MineSyncApp.UI
             Button btnKick = Theme.CreateButton("Expulsar (Kick)", Theme.Rose, Color.White);
             btnKick.Size = new Size(125, 34);
             btnKick.Margin = new Padding(0, 0, 6, 0);
-            SetTip(btnKick, "Desconecta imediatamente o jogador selecionado do servidor.");
             btnKick.Click += async delegate
             {
                 PlayerInfo p = GetSelectedPlayer();
@@ -1067,7 +1091,6 @@ namespace MineSyncApp.UI
 
             Button btnRefreshP = Theme.CreateButton("Atualizar", Theme.BgElevated, Theme.TextPrimary);
             btnRefreshP.Size = new Size(96, 34);
-            SetTip(btnRefreshP, "Recarrega a lista de jogadores, status online e estatísticas do mundo.");
             btnRefreshP.Click += async delegate { await RefreshPlayersTabAsync(); };
 
             actionBar.Controls.Add(btnOp);
@@ -1241,18 +1264,15 @@ namespace MineSyncApp.UI
             Button btnRestore = Theme.CreateButton("Restaurar Selecionado", Theme.Amber, Color.White);
             btnRestore.Size = new Size(162, 34);
             btnRestore.Margin = new Padding(0, 0, 6, 0);
-            SetTip(btnRestore, "Extrai o backup .zip selecionado para dentro de dados_mine/ (exige que o servidor esteja desligado).");
             btnRestore.Click += async delegate { await RestoreSelectedBackupAsync(); };
 
             Button btnDelBackup = Theme.CreateButton("Excluir", Theme.Rose, Color.White);
             btnDelBackup.Size = new Size(92, 34);
             btnDelBackup.Margin = new Padding(0, 0, 6, 0);
-            SetTip(btnDelBackup, "Apaga permanentemente o arquivo .zip selecionado do seu HD local.");
             btnDelBackup.Click += async delegate { await DeleteSelectedBackupAsync(); };
 
             Button btnRefreshBk = Theme.CreateButton("Atualizar", Theme.BgElevated, Theme.TextPrimary);
             btnRefreshBk.Size = new Size(92, 34);
-            SetTip(btnRefreshBk, "Recarrega a lista de backups locais e arquivos salvos no Google Drive.");
             btnRefreshBk.Click += async delegate { await RefreshBackupsTabAsync(); };
 
             localBtns.Controls.Add(btnRestore);
@@ -1328,13 +1348,11 @@ namespace MineSyncApp.UI
             Button btnResetCfg = Theme.CreateButton("Restaurar Padrão", Theme.BgElevated, Color.FromArgb(251, 191, 36));
             btnResetCfg.Size = new Size(148, 34);
             btnResetCfg.Margin = new Padding(0, 0, 8, 0);
-            SetTip(btnResetCfg, "Reseta Recursos Docker (4G RAM, VANILLA, latest, Online Mode TRUE) e Propriedades do Mundo (MOTD, dificuldade, distâncias, etc.) para o padrão, preservando sua chave Playit e senha RCON.");
             btnResetCfg.Click += delegate { ResetConfigToDefaults(); };
 
             Button btnSaveCfg = Theme.CreateButton("Salvar Configurações", Theme.EmeraldDark, Color.White);
             btnSaveCfg.Size = new Size(175, 34);
             btnSaveCfg.Margin = new Padding(0);
-            SetTip(btnSaveCfg, "Grava todas as alterações no docker-compose.yml e em dados_mine/server.properties. Reinicie o servidor para aplicar.");
             btnSaveCfg.Click += delegate { SaveConfigFields(); };
 
             cfgHeaderBtns.Controls.Add(btnResetCfg);
@@ -1363,7 +1381,6 @@ namespace MineSyncApp.UI
             Button btnBrowseWs = Theme.CreateButton("Alterar Pasta...", Theme.BgElevated, Theme.TextPrimary);
             btnBrowseWs.Size = new Size(120, 28);
             btnBrowseWs.Font = Theme.FontSmall;
-            SetTip(btnBrowseWs, "Aponta o aplicativo para outra pasta que contenha docker-compose.yml e dados_mine.");
             btnBrowseWs.Click += delegate
             {
                 using (FolderBrowserDialog fbd = new FolderBrowserDialog())
@@ -1407,7 +1424,6 @@ namespace MineSyncApp.UI
             Button btnBrowseBk = Theme.CreateButton("Alterar Pasta...", Theme.BgElevated, Theme.TextPrimary);
             btnBrowseBk.Size = new Size(120, 28);
             btnBrowseBk.Font = Theme.FontSmall;
-            SetTip(btnBrowseBk, "Escolhe em qual pasta/HD os arquivos .zip de backup local serão salvos.");
             btnBrowseBk.Click += delegate { BrowseAndSetBackupsDir(); };
 
             TableLayoutPanel bkPanel = new TableLayoutPanel();
@@ -1468,7 +1484,6 @@ namespace MineSyncApp.UI
                 pBtn.Dock = DockStyle.Fill;
                 pBtn.Margin = new Padding(pi == 0 ? 0 : 6, 0, pi == 2 ? 0 : 6, 0);
                 pBtn.FlatAppearance.BorderColor = presetBorders[pi % presetBorders.Length];
-                SetTip(pBtn, preset.Details + " Clique para aplicar estes valores nos campos abaixo.");
                 pBtn.Click += delegate
                 {
                     ApplyPresetToConfigFields(preset);
