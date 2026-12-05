@@ -98,7 +98,7 @@ namespace MineSyncApp.Core
 
             try
             {
-                string raw = File.ReadAllText(path, Encoding.UTF8);
+                string raw = ServerConfig.ReadAllTextShared(path);
                 if (string.IsNullOrWhiteSpace(raw)) return result;
                 object parsed = CreateSerializer().DeserializeObject(raw);
                 object[] arr = parsed as object[];
@@ -180,7 +180,7 @@ namespace MineSyncApp.Core
 
             try
             {
-                string raw = File.ReadAllText(statsPath, Encoding.UTF8);
+                string raw = ServerConfig.ReadAllTextShared(statsPath);
                 Dictionary<string, object> root = CreateSerializer().DeserializeObject(raw) as Dictionary<string, object>;
                 if (root == null) return;
 

@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 using MineSyncApp.Core;
@@ -21,9 +22,19 @@ namespace MineSyncApp
         [DllImport("kernel32.dll")]
         private static extern bool AttachConsole(int dwProcessId);
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int RegisterWindowMessage(string message);
+
+        [DllImport("user32.dll")]
+        private static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        private static readonly IntPtr HwndBroadcast = new IntPtr(0xFFFF);
+        public static readonly int ShowExistingWindowMessage = RegisterWindowMessage("MINESYNC_PRO_SHOW_EXISTING_WINDOW");
+
         [STAThread]
         public static int Main(string[] args)
         {
+            bool forceWizard = false;
             if (args != null && args.Length > 0)
             {
                 if (string.Equals(args[0], "--self-test", StringComparison.OrdinalIgnoreCase))
@@ -35,19 +46,46 @@ namespace MineSyncApp
                 {
                     return RunUninstall();
                 }
+                if (string.Equals(args[0], "--wizard", StringComparison.OrdinalIgnoreCase))
+                {
+                    forceWizard = true;
+                }
             }
 
-            try
+            bool createdNew;
+            using (Mutex singleInstanceMutex = new Mutex(true, @"Local\MineSyncPro_SingleInstance_Mutex", out createdNew))
             {
-                SetProcessDPIAware();
-            }
-            catch
-            {
-            }
+                if (!createdNew)
+                {
+                    // Notify running instance to restore from tray/focus and exit
+                    PostMessage(HwndBroadcast, ShowExistingWindowMessage, IntPtr.Zero, IntPtr.Zero);
+                    return 0;
+                }
 
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainForm());
+                try
+                {
+                    SetProcessDPIAware();
+                }
+                catch
+                {
+                }
+
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+
+                if (forceWizard || ServerConfig.IsFirstRunPending())
+                {
+                    ServerConfig initialCfg = new ServerConfig();
+                    using (FirstRunWizardForm wizard = new FirstRunWizardForm(initialCfg))
+                    {
+                        wizard.ShowDialog();
+                    }
+                    ServerConfig.MarkFirstRunCompleted();
+                }
+
+                Application.Run(new MainForm());
+                GC.KeepAlive(singleInstanceMutex);
+            }
             return 0;
         }
 
@@ -109,6 +147,7 @@ namespace MineSyncApp
                     report.AppendLine("TopPlayer=" + players[0].Name + " (" + players[0].PlayTimeFormatted + ")");
                 }
                 report.AppendLine("BackupsCount=" + backups.Count);
+                report.AppendLine("PresetsCount=" + ServerConfig.GetPerformancePresets().Count);
                 report.AppendLine("RconTest=" + rconOut);
 
                 string outPath = Path.Combine(cfg.WorkspaceDir, "selftest_report.txt");

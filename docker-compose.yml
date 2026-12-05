@@ -1,4 +1,4 @@
-services:
+﻿services:
   minecraft:
     image: itzg/minecraft-server
     container_name: mc_server
@@ -9,9 +9,9 @@ services:
       - "127.0.0.1:25575:25575"
     environment:
       EULA: "TRUE"
-      TYPE: "${MC_TYPE:-VANILLA}"
+      TYPE: "${MC_TYPE:-PAPER}"
       VERSION: "${MC_VERSION:-latest}"
-      MEMORY: "${MC_MEMORY:-4G}"
+      MEMORY: "${MC_MEMORY:-2G}"
       ONLINE_MODE: "${MC_ONLINE_MODE:-TRUE}"
     volumes:
       - ./dados_mine:/data

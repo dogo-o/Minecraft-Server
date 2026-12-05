@@ -6,6 +6,32 @@ using System.Text.RegularExpressions;
 
 namespace MineSyncApp.Core
 {
+    public class PerformancePreset
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+        public string Recommendation { get; set; }
+        public string Details { get; set; }
+        public string Memory { get; set; }
+        public string ServerType { get; set; }
+        public int MaxPlayers { get; set; }
+        public int ViewDistance { get; set; }
+        public int SimulationDistance { get; set; }
+
+        public PerformancePreset()
+        {
+            Id = "";
+            Name = "";
+            Recommendation = "";
+            Details = "";
+            Memory = "4G";
+            ServerType = "PAPER";
+            MaxPlayers = 8;
+            ViewDistance = 10;
+            SimulationDistance = 8;
+        }
+    }
+
     public class DockerSettings
     {
         public string Memory { get; set; }
@@ -50,6 +76,104 @@ namespace MineSyncApp.Core
         public static string BackupSettingsFile
         {
             get { return Path.Combine(AppDataConfigDir, "backup_settings.txt"); }
+        }
+
+        public static string FirstRunFlagFile
+        {
+            get { return Path.Combine(AppDataConfigDir, "setup_done.txt"); }
+        }
+
+        public static bool IsFirstRunPending()
+        {
+            return !File.Exists(FirstRunFlagFile);
+        }
+
+        public static void MarkFirstRunCompleted()
+        {
+            try
+            {
+                Directory.CreateDirectory(AppDataConfigDir);
+                File.WriteAllText(FirstRunFlagFile, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), new UTF8Encoding(false));
+            }
+            catch
+            {
+            }
+        }
+
+        public static List<PerformancePreset> GetPerformancePresets()
+        {
+            List<PerformancePreset> list = new List<PerformancePreset>();
+
+            PerformancePreset low = new PerformancePreset();
+            low.Id = "low";
+            low.Name = "PC Fraco (Econômico)";
+            low.Recommendation = "PC com 8 GB de RAM • até 2-3 jogadores online";
+            low.Details = "Aloca 2G RAM, usa PAPER (mais leve), View Distance 8 e Simulation 6 para evitar travamentos.";
+            low.Memory = "2G";
+            low.ServerType = "PAPER";
+            low.MaxPlayers = 4;
+            low.ViewDistance = 8;
+            low.SimulationDistance = 6;
+            list.Add(low);
+
+            PerformancePreset mid = new PerformancePreset();
+            mid.Id = "medium";
+            mid.Name = "PC Médio (Equilibrado)";
+            mid.Recommendation = "PC com 16 GB de RAM • até 4-8 jogadores online";
+            mid.Details = "Aloca 4G RAM, usa PAPER, View Distance 12 e Simulation 10 para ótimo equilíbrio entre desempenho e alcance visual.";
+            mid.Memory = "4G";
+            mid.ServerType = "PAPER";
+            mid.MaxPlayers = 8;
+            mid.ViewDistance = 12;
+            mid.SimulationDistance = 10;
+            list.Add(mid);
+
+            PerformancePreset high = new PerformancePreset();
+            high.Id = "high";
+            high.Name = "PC Forte (Máximo)";
+            high.Recommendation = "PC com 32 GB+ de RAM • 10+ jogadores online";
+            high.Details = "Aloca 8G RAM, usa PAPER, View Distance 16 e Simulation 12 para máxima distância de renderização e fluidez.";
+            high.Memory = "8G";
+            high.ServerType = "PAPER";
+            high.MaxPlayers = 20;
+            high.ViewDistance = 16;
+            high.SimulationDistance = 12;
+            list.Add(high);
+
+            return list;
+        }
+
+        public static DockerSettings GetDefaultDockerSettings()
+        {
+            DockerSettings d = new DockerSettings();
+            d.Memory = "4G";
+            d.Type = "VANILLA";
+            d.Version = "latest";
+            d.OnlineMode = "TRUE";
+            return d;
+        }
+
+        public static Dictionary<string, string> GetDefaultWorldProperties()
+        {
+            Dictionary<string, string> props = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            props["motd"] = "A Minecraft Server";
+            props["difficulty"] = "normal";
+            props["gamemode"] = "survival";
+            props["max-players"] = "10";
+            props["view-distance"] = "10";
+            props["simulation-distance"] = "10";
+            props["spawn-protection"] = "16";
+            props["allow-flight"] = "false";
+            props["white-list"] = "false";
+            props["hardcore"] = "false";
+            props["rcon.port"] = "25575";
+            return props;
+        }
+
+        public void ResetToDefaults()
+        {
+            WriteDockerConfig(GetDefaultDockerSettings());
+            WriteServerProperties(GetDefaultWorldProperties());
         }
 
         public string DadosMineDir { get { return Path.Combine(WorkspaceDir, "dados_mine"); } }
@@ -234,6 +358,21 @@ namespace MineSyncApp.Core
             return "";
         }
 
+        public static string ReadAllTextShared(string path)
+        {
+            using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (StreamReader sr = new StreamReader(fs, Encoding.UTF8))
+            {
+                return sr.ReadToEnd();
+            }
+        }
+
+        public static string[] ReadAllLinesShared(string path)
+        {
+            string text = ReadAllTextShared(path);
+            return text.Split(new string[] { "\r\n", "\n" }, StringSplitOptions.None);
+        }
+
         public Dictionary<string, string> ReadServerProperties()
         {
             Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -242,7 +381,7 @@ namespace MineSyncApp.Core
                 return map;
             }
 
-            string[] lines = File.ReadAllLines(ServerPropertiesFile, Encoding.UTF8);
+            string[] lines = ReadAllLinesShared(ServerPropertiesFile);
             foreach (string line in lines)
             {
                 string trimmed = line.Trim();
@@ -267,7 +406,7 @@ namespace MineSyncApp.Core
             if (updates == null) return;
 
             bool exists = File.Exists(ServerPropertiesFile);
-            string raw = exists ? File.ReadAllText(ServerPropertiesFile, Encoding.UTF8) : "#Minecraft server properties";
+            string raw = exists ? ReadAllTextShared(ServerPropertiesFile) : "#Minecraft server properties";
             string eol = raw.Contains("\r\n") ? "\r\n" : "\n";
             string[] lines = raw.Split(new string[] { "\r\n", "\n" }, StringSplitOptions.None);
 
@@ -307,7 +446,7 @@ namespace MineSyncApp.Core
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(ServerPropertiesFile));
-            File.WriteAllText(ServerPropertiesFile, string.Join(eol, output.ToArray()), Encoding.UTF8);
+            File.WriteAllText(ServerPropertiesFile, string.Join(eol, output.ToArray()), new UTF8Encoding(false));
         }
 
         private Dictionary<string, string> ReadEnvMap()

@@ -12,7 +12,6 @@
 
 settings:
   debug: false
-  bungeecord: false
   sample-count: 12
   player-shuffle: 0
   user-cache-size: 1000
@@ -34,6 +33,7 @@ settings:
       max: 2048.0
   log-villager-deaths: true
   log-named-deaths: true
+  bungeecord: false
 messages:
   whitelist: You are not whitelisted on this server!
   unknown-command: Unknown command. Type "/help" for help.
@@ -41,6 +41,8 @@ messages:
   outdated-client: Outdated client! Please use {0}
   outdated-server: Outdated server! I'm still on {0}
   restart: Server is restarting
+players:
+  disable-saving: false
 advancements:
   disable-saving: false
   disabled:
@@ -50,6 +52,11 @@ world-settings:
     below-zero-generation-in-existing-chunks: true
     view-distance: default
     simulation-distance: default
+    merge-radius:
+      item: 0.5
+      exp: -1.0
+    mob-spawn-range: 8
+    item-despawn-rate: 6000
     arrow-despawn-rate: 1200
     trident-despawn-rate: 1200
     zombie-aggressive-towards-villager: true
@@ -132,7 +139,6 @@ world-settings:
     seed-ocean: 14357621
     seed-outpost: 165745296
     seed-endcity: 10387313
-    seed-slime: 987234911
     seed-nether: 30084232
     seed-mansion: 10387319
     seed-fossil: 14357921
@@ -140,9 +146,11 @@ world-settings:
     seed-ancientcity: 20083232
     seed-trailruins: 83469867
     seed-trialchambers: 94251327
+    seed-abandonedcamp: 91231127
     seed-buriedtreasure: 10387320
     seed-mineshaft: default
     seed-stronghold: default
+    seed-slime: 987234911
     hunger:
       jump-walk-exhaustion: 0.05
       jump-sprint-exhaustion: 0.2
@@ -155,18 +163,8 @@ world-settings:
     max-tick-time:
       tile: 50
       entity: 50
-    merge-radius:
-      item: 0.5
-      exp: -1.0
-    mob-spawn-range: 8
-    item-despawn-rate: 6000
     verbose: false
-players:
-  disable-saving: false
 config-version: 13
-stats:
-  disable-saving: false
-  forced-stats: {}
 commands:
   log: true
   tab-complete: 0
@@ -180,3 +178,6 @@ commands:
   - testforblock
   - tellraw
   enable-spam-exclusions: false
+stats:
+  disable-saving: false
+  forced-stats: {}

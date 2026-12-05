@@ -44,7 +44,7 @@ $buildDir = "$env:TEMP\MineSync_build"
 New-Item -ItemType Directory -Path $buildDir -Force | Out-Null
 
 # 1. Compilar aplicativo em pasta temporária
-& "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe" -nologo -optimize -target:winexe -win32icon:server.ico -out:"$buildDir\MineSync.exe" -r:System.dll -r:System.Core.dll -r:System.Drawing.dll -r:System.Windows.Forms.dll -r:System.IO.Compression.dll -r:System.IO.Compression.FileSystem.dll -r:System.Web.Extensions.dll src\MineSyncApp\Program.cs src\MineSyncApp\Core\ServerConfig.cs src\MineSyncApp\Core\RconClient.cs src\MineSyncApp\Core\PlayerAndBackupService.cs src\MineSyncApp\Core\WorkflowEngine.cs src\MineSyncApp\UI\Theme.cs src\MineSyncApp\UI\MainForm.cs
+& "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe" -nologo -optimize -target:winexe -win32icon:server.ico -out:"$buildDir\MineSync.exe" -r:System.dll -r:System.Core.dll -r:System.Drawing.dll -r:System.Windows.Forms.dll -r:System.IO.Compression.dll -r:System.IO.Compression.FileSystem.dll -r:System.Web.Extensions.dll src\MineSyncApp\Program.cs src\MineSyncApp\Core\ServerConfig.cs src\MineSyncApp\Core\RconClient.cs src\MineSyncApp\Core\PlayerAndBackupService.cs src\MineSyncApp\Core\WorkflowEngine.cs src\MineSyncApp\UI\Theme.cs src\MineSyncApp\UI\FirstRunWizardForm.cs src\MineSyncApp\UI\MainForm.cs
 
 # 2. Empacotar no instalador MineSync-Setup.exe
 & "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe" -nologo -optimize -target:winexe -win32icon:server.ico -resource:"$buildDir\MineSync.exe,MineSync.exe" -resource:server.ico,server.ico -out:MineSync-Setup.exe -r:System.dll -r:System.Core.dll -r:System.Drawing.dll -r:System.Windows.Forms.dll src\MineSyncInstaller\InstallerProgram.cs

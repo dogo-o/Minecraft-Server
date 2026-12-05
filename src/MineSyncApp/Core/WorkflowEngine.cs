@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -328,9 +329,35 @@ namespace MineSyncApp.Core
                 }));
                 tasks.Add(Task.Run(async delegate()
                 {
-                    ProcessRunResult logRes = await RunProcessAsync("docker", "logs --tail 40 mc_server", 6000, false).ConfigureAwait(false);
-                    string all = logRes.StdOut + "\n" + logRes.StdErr;
-                    info.McReady = all.Contains("For help, type");
+                    bool ready = false;
+
+                    // 1. Check Docker container healthcheck (stays healthy forever regardless of log length)
+                    ProcessRunResult healthRes = await RunProcessAsync(
+                        "docker",
+                        "inspect --format \"{{if .State.Health}}{{.State.Health.Status}}{{end}}\" mc_server",
+                        4000,
+                        false
+                    ).ConfigureAwait(false);
+                    if (healthRes.Ok && string.Equals(healthRes.StdOut.Trim(), "healthy", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ready = true;
+                    }
+
+                    // 2. Probe local RCON port (only opens after Minecraft finishes loading the world)
+                    if (!ready)
+                    {
+                        ready = await IsRconPortOpenAsync().ConfigureAwait(false);
+                    }
+
+                    // 3. Fallback to recent logs if RCON is disabled and healthcheck hasn't completed yet
+                    if (!ready)
+                    {
+                        ProcessRunResult logRes = await RunProcessAsync("docker", "logs --tail 200 mc_server", 6000, false).ConfigureAwait(false);
+                        string all = logRes.StdOut + "\n" + logRes.StdErr;
+                        ready = all.Contains("For help, type") || all.Contains("RCON running on");
+                    }
+
+                    info.McReady = ready;
                 }));
             }
 
@@ -351,6 +378,41 @@ namespace MineSyncApp.Core
             return info;
         }
 
+        private async Task<bool> IsRconPortOpenAsync()
+        {
+            int port = 25575;
+            try
+            {
+                Dictionary<string, string> props = _config.ReadServerProperties();
+                string portVal;
+                int parsed;
+                if (props.TryGetValue("rcon.port", out portVal) && int.TryParse(portVal.Trim(), out parsed))
+                {
+                    port = parsed;
+                }
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                using (TcpClient client = new TcpClient())
+                {
+                    Task connectTask = client.ConnectAsync("127.0.0.1", port);
+                    Task completed = await Task.WhenAny(connectTask, Task.Delay(350)).ConfigureAwait(false);
+                    if (completed == connectTask && !connectTask.IsFaulted && client.Connected)
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return false;
+        }
+
         public async Task<string> GetContainerLogsAsync(string source, int tail)
         {
             if (source == "playit")
@@ -366,7 +428,7 @@ namespace MineSyncApp.Core
             string latestLog = Path.Combine(_config.DadosMineDir, "logs", "latest.log");
             if (File.Exists(latestLog))
             {
-                string[] lines = File.ReadAllLines(latestLog, Encoding.UTF8);
+                string[] lines = ServerConfig.ReadAllLinesShared(latestLog);
                 int start = Math.Max(0, lines.Length - tail);
                 return string.Join(Environment.NewLine, lines, start, lines.Length - start);
             }
@@ -815,6 +877,51 @@ namespace MineSyncApp.Core
                 if (File.Exists(_config.LockFile)) File.Delete(_config.LockFile);
 
                 Log("SALVAMENTO FORCADO CONCLUIDO!", "success");
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+        }
+
+        public async Task RestartServerAsync()
+        {
+            if (IsBusy) throw new InvalidOperationException("Já existe uma rotina em execução.");
+            IsBusy = true;
+
+            try
+            {
+                Step(1, 3, "Salvando mundo antes de reiniciar");
+                DockerStatusInfo docker = await GetDockerStatusAsync().ConfigureAwait(false);
+                if (!docker.DockerRunning)
+                {
+                    throw new InvalidOperationException("Docker não está ativo. Use 'Iniciar Servidor' para ligar o servidor.");
+                }
+                if (docker.McRunning)
+                {
+                    try
+                    {
+                        string rconRes = await RconClient.SendCommandAsync(_config, "save-all", 4000).ConfigureAwait(false);
+                        Log("RCON save-all: " + rconRes, "info");
+                        await Task.Delay(1500).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log("Aviso RCON antes de reiniciar: " + ex.Message, "warn");
+                    }
+                }
+
+                Step(2, 3, "Recriando containers Docker com as configurações atuais");
+                await RunProcessAsync("docker", "compose down", 60000, true).ConfigureAwait(false);
+
+                Step(3, 3, "Subindo Minecraft e túnel Playit novamente");
+                ProcessRunResult upRes = await RunProcessAsync("docker", "compose up -d", 120000, true).ConfigureAwait(false);
+                if (!upRes.Ok)
+                {
+                    throw new InvalidOperationException("Falha ao reiniciar containers Docker: " + upRes.StdErr);
+                }
+
+                Log("SERVIDOR REINICIADO! Aguardando o mundo carregar novamente...", "success");
             }
             finally
             {
