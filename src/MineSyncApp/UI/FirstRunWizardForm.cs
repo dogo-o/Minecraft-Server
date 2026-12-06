@@ -85,7 +85,7 @@ namespace MineSyncApp.UI
                 e.Graphics.DrawLine(new Pen(Theme.Border), 0, header.Height - 1, header.Width, header.Height - 1);
             };
 
-            Label lblTitle = Theme.CreateLabel("Configuração Inicial do Servidor", new Font("Segoe UI", 14f, FontStyle.Bold), Theme.Emerald);
+            Label lblTitle = Theme.CreateLabel("Configuração Inicial do Servidor", Theme.FontBrand, Theme.Emerald);
             lblTitle.Location = new Point(20, 12);
             Label lblSub = Theme.CreateLabel("Escolha um preset para o seu PC e ajuste as opções essenciais antes de começar (você pode mudar tudo depois).", Theme.FontSmall, Theme.TextMuted);
             lblSub.Location = new Point(20, 42);

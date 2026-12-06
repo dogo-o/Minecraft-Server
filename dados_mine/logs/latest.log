@@ -1,74 +1,72 @@
-[18:23:55] [ServerMain/INFO]: [bootstrap] Running Java 25 (OpenJDK 64-Bit Server VM 25.0.3+9-LTS; Eclipse Adoptium Temurin-25.0.3+9) on Linux 6.18.33.2-microsoft-standard-WSL2 (amd64)
-[18:23:55] [ServerMain/INFO]: [bootstrap] Loading Paper 26.3-273-main@f9a9898 (2026-12-01T09:41:35Z) for Minecraft 26.3
-[18:23:55] [ServerMain/INFO]: [PluginInitializerManager] Initializing plugins...
-[18:23:56] [ServerMain/INFO]: [PluginInitializerManager] Initialized 0 plugins
-[18:24:00] [DataConverter MCTypeRegistry init thread/INFO]: [ca.spottedleaf.dataconverter.minecraft.datatypes.MCTypeRegistry] Initialising converters for DataConverter...
-[18:24:00] [ServerMain/INFO]: [com.destroystokyo.paper.profile.PaperServicesDiscoveryService] Environment: Environment[discoveryUrl=https://discovery.minecraftservices.com/minecraft/client, name=PROD]
-[18:24:01] [DataConverter MCTypeRegistry init thread/INFO]: [ca.spottedleaf.dataconverter.minecraft.datatypes.MCTypeRegistry] Finished initialising converters for DataConverter in 600.7ms
-[18:24:03] [Worker-Main-3/INFO]: Loaded 1866 advancements
-[18:24:03] [Server thread/INFO]: Starting minecraft server version 26.3
-[18:24:03] [Server thread/INFO]: Loading properties
-[18:24:03] [Server thread/INFO]: This server is running Paper version 26.3-273-main@f9a9898 (2026-12-01T09:41:35Z) (Implementing API version 26.3.build.273-stable)
-[18:24:03] [Server thread/INFO]: [spark] This server bundles the spark profiler. For more information please visit https://docs.papermc.io/paper/profiling
-[18:24:03] [Server thread/INFO]: Server Ping Player Sample Count: 12
-[18:24:03] [Server thread/INFO]: Using 4 threads for Netty based IO
-[18:24:04] [Server thread/INFO]: [MoonriseCommon] Paper is using 4 worker threads, 1 I/O threads
-[18:24:04] [Paper FMA initialiser/INFO]: [ca.spottedleaf.moonrise.common.util.FMA] FMA supported: true (CPU feature flag)
-[18:24:04] [Server thread/INFO]: Default game type: SURVIVAL
-[18:24:04] [Server thread/INFO]: Generating keypair
-[18:24:04] [Server thread/INFO]: Starting Minecraft server on *:25565
-[18:24:04] [Server thread/INFO]: Paper: Using libdeflate (Linux x86_64) compression from Velocity.
-[18:24:04] [Server thread/INFO]: Paper: Using OpenSSL 3.x.x (Linux x86_64) cipher from Velocity.
-[18:24:04] [Server thread/INFO]: Preparing level "world"
-[18:24:05] [Server thread/INFO]: Loading 0 persistent chunks for level 'minecraft:overworld'...
-[18:24:05] [Server thread/INFO]: Preparing spawn area: 100%
-[18:24:05] [Server thread/INFO]: Prepared spawn area in 1 ms
-[18:24:05] [Server thread/INFO]: Loading 0 persistent chunks for level 'minecraft:the_nether'...
-[18:24:05] [Server thread/INFO]: Prepared spawn area in 0 ms
-[18:24:05] [Server thread/INFO]: Loading 0 persistent chunks for level 'minecraft:the_end'...
-[18:24:05] [Server thread/INFO]: Prepared spawn area in 0 ms
-[18:24:05] [Server thread/INFO]: Done preparing level "world" (0.976s)
-[18:24:05] [Server thread/INFO]: [spark] Starting background profiler...
-[18:24:06] [Server thread/INFO]: Starting remote control listener
-[18:24:06] [Server thread/INFO]: Thread RCON Listener started
-[18:24:06] [Server thread/INFO]: RCON running on 0.0.0.0:25575
-[18:24:06] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:overworld
-[18:24:06] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_nether
-[18:24:06] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_end
-[18:24:06] [Server thread/INFO]: Running delayed init tasks
-[18:24:06] [Server thread/INFO]: Done (12.245s)! For help, type "help"
-[18:25:06] [Server thread/INFO]: Server empty for 60 seconds, pausing
-[18:29:07] [Server thread/INFO]: PlayitProbe (/172.18.0.3:60612) lost connection: Disconnected
-[18:41:05] [RCON Listener #1/INFO]: Thread RCON Client /172.18.0.1 started
-[18:41:05] [RCON Client /172.18.0.1 #2/INFO]: Thread RCON Client /172.18.0.1 shutting down
-[18:41:19] [RCON Listener #1/INFO]: Thread RCON Client /0:0:0:0:0:0:0:1 started
-[18:41:19] [Server thread/INFO]: System chat: [Rcon: Stopping the server]
-[18:41:19] [RCON Client /0:0:0:0:0:0:0:1 #3/INFO]: Thread RCON Client /0:0:0:0:0:0:0:1 shutting down
-[18:41:19] [Server thread/INFO]: Stopping server
-[18:41:19] [Server thread/INFO]: Saving players
-[18:41:19] [Server thread/INFO]: Saving worlds
-[18:41:19] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:overworld
-[18:41:19] [Server thread/INFO]: [ChunkHolderManager] Waiting 60s for chunk system to halt for world 'minecraft:overworld'
-[18:41:19] [Server thread/INFO]: [ChunkHolderManager] Halted chunk system for world 'minecraft:overworld'
-[18:41:19] [Server thread/INFO]: [ChunkHolderManager] Saving all chunkholders for world 'minecraft:overworld'
-[18:41:19] [Server thread/INFO]: [ChunkHolderManager] Saved 0 block chunks, 0 entity chunks, 0 poi chunks in world 'minecraft:overworld' in 0.00s
-[18:41:19] [Server thread/INFO]: [ChunkHolderManager] Waiting 60s for chunk I/O to halt for world 'minecraft:overworld'
-[18:41:19] [Server thread/INFO]: [ChunkHolderManager] Halted I/O scheduler for world 'minecraft:overworld'
-[18:41:19] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_nether
-[18:41:19] [Server thread/INFO]: [ChunkHolderManager] Waiting 60s for chunk system to halt for world 'minecraft:the_nether'
-[18:41:19] [Server thread/INFO]: [ChunkHolderManager] Halted chunk system for world 'minecraft:the_nether'
-[18:41:19] [Server thread/INFO]: [ChunkHolderManager] Saving all chunkholders for world 'minecraft:the_nether'
-[18:41:19] [Server thread/INFO]: [ChunkHolderManager] Saved 0 block chunks, 0 entity chunks, 0 poi chunks in world 'minecraft:the_nether' in 0.00s
-[18:41:19] [Server thread/INFO]: [ChunkHolderManager] Waiting 60s for chunk I/O to halt for world 'minecraft:the_nether'
-[18:41:19] [Server thread/INFO]: [ChunkHolderManager] Halted I/O scheduler for world 'minecraft:the_nether'
-[18:41:19] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_end
-[18:41:19] [Server thread/INFO]: [ChunkHolderManager] Waiting 60s for chunk system to halt for world 'minecraft:the_end'
-[18:41:19] [Server thread/INFO]: [ChunkHolderManager] Halted chunk system for world 'minecraft:the_end'
-[18:41:19] [Server thread/INFO]: [ChunkHolderManager] Saving all chunkholders for world 'minecraft:the_end'
-[18:41:19] [Server thread/INFO]: [ChunkHolderManager] Saved 0 block chunks, 0 entity chunks, 0 poi chunks in world 'minecraft:the_end' in 0.00s
-[18:41:19] [Server thread/INFO]: [ChunkHolderManager] Waiting 60s for chunk I/O to halt for world 'minecraft:the_end'
-[18:41:19] [Server thread/INFO]: [ChunkHolderManager] Halted I/O scheduler for world 'minecraft:the_end'
-[18:41:19] [Server thread/INFO]: Waiting for all RegionFile I/O tasks to complete...
-[18:41:19] [Server thread/INFO]: All RegionFile I/O tasks to complete
-[18:41:19] [Server thread/INFO]: [MoonriseCommon] Awaiting termination of worker pool for up to 60s...
-[18:41:19] [Server thread/INFO]: [MoonriseCommon] Awaiting termination of I/O pool for up to 60s...
+[03:15:53] [ServerMain/INFO]: [bootstrap] Running Java 25 (OpenJDK 64-Bit Server VM 25.0.3+9-LTS; Eclipse Adoptium Temurin-25.0.3+9) on Linux 6.18.33.2-microsoft-standard-WSL2 (amd64)
+[03:15:53] [ServerMain/INFO]: [bootstrap] Loading Paper 26.3-273-main@f9a9898 (2026-12-01T09:41:35Z) for Minecraft 26.3
+[03:15:53] [ServerMain/INFO]: [PluginInitializerManager] Initializing plugins...
+[03:15:53] [ServerMain/INFO]: [PluginInitializerManager] Initialized 0 plugins
+[03:15:57] [DataConverter MCTypeRegistry init thread/INFO]: [ca.spottedleaf.dataconverter.minecraft.datatypes.MCTypeRegistry] Initialising converters for DataConverter...
+[03:15:57] [ServerMain/INFO]: [com.destroystokyo.paper.profile.PaperServicesDiscoveryService] Environment: Environment[discoveryUrl=https://discovery.minecraftservices.com/minecraft/client, name=PROD]
+[03:15:58] [DataConverter MCTypeRegistry init thread/INFO]: [ca.spottedleaf.dataconverter.minecraft.datatypes.MCTypeRegistry] Finished initialising converters for DataConverter in 574.3ms
+[03:16:00] [Worker-Main-2/INFO]: Loaded 1866 advancements
+[03:16:00] [Server thread/INFO]: Starting minecraft server version 26.3
+[03:16:00] [Server thread/INFO]: Loading properties
+[03:16:00] [Server thread/INFO]: This server is running Paper version 26.3-273-main@f9a9898 (2026-12-01T09:41:35Z) (Implementing API version 26.3.build.273-stable)
+[03:16:00] [Server thread/INFO]: [spark] This server bundles the spark profiler. For more information please visit https://docs.papermc.io/paper/profiling
+[03:16:00] [Server thread/INFO]: Server Ping Player Sample Count: 12
+[03:16:00] [Server thread/INFO]: Using 4 threads for Netty based IO
+[03:16:01] [Server thread/INFO]: [MoonriseCommon] Paper is using 4 worker threads, 1 I/O threads
+[03:16:01] [Paper FMA initialiser/INFO]: [ca.spottedleaf.moonrise.common.util.FMA] FMA supported: true (CPU feature flag)
+[03:16:01] [Server thread/INFO]: Default game type: SURVIVAL
+[03:16:01] [Server thread/INFO]: Generating keypair
+[03:16:01] [Server thread/INFO]: Starting Minecraft server on *:25565
+[03:16:01] [Server thread/INFO]: Paper: Using libdeflate (Linux x86_64) compression from Velocity.
+[03:16:01] [Server thread/INFO]: Paper: Using OpenSSL 3.x.x (Linux x86_64) cipher from Velocity.
+[03:16:01] [Server thread/INFO]: Preparing level "world"
+[03:16:02] [Server thread/INFO]: Loading 0 persistent chunks for level 'minecraft:overworld'...
+[03:16:02] [Server thread/INFO]: Prepared spawn area in 1 ms
+[03:16:02] [Server thread/INFO]: Loading 0 persistent chunks for level 'minecraft:the_nether'...
+[03:16:02] [Server thread/INFO]: Prepared spawn area in 0 ms
+[03:16:02] [Server thread/INFO]: Loading 0 persistent chunks for level 'minecraft:the_end'...
+[03:16:02] [Server thread/INFO]: Prepared spawn area in 1 ms
+[03:16:02] [Server thread/INFO]: Done preparing level "world" (1.052s)
+[03:16:03] [Server thread/INFO]: [spark] Starting background profiler...
+[03:16:03] [Server thread/INFO]: Starting remote control listener
+[03:16:03] [Server thread/INFO]: Thread RCON Listener started
+[03:16:03] [Server thread/INFO]: RCON running on 0.0.0.0:25575
+[03:16:03] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:overworld
+[03:16:03] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_nether
+[03:16:03] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_end
+[03:16:03] [Server thread/INFO]: Running delayed init tasks
+[03:16:03] [Server thread/INFO]: Done (11.629s)! For help, type "help"
+[03:16:06] [RCON Listener #1/INFO]: Thread RCON Client /172.18.0.1 started
+[03:16:06] [RCON Client /172.18.0.1 #2/INFO]: Thread RCON Client /172.18.0.1 shutting down
+[03:17:03] [Server thread/INFO]: Server empty for 60 seconds, pausing
+[03:17:20] [RCON Listener #1/INFO]: Thread RCON Client /0:0:0:0:0:0:0:1 started
+[03:17:20] [Server thread/INFO]: System chat: [Rcon: Stopping the server]
+[03:17:20] [RCON Client /0:0:0:0:0:0:0:1 #3/INFO]: Thread RCON Client /0:0:0:0:0:0:0:1 shutting down
+[03:17:20] [Server thread/INFO]: Stopping server
+[03:17:20] [Server thread/INFO]: Saving players
+[03:17:20] [Server thread/INFO]: Saving worlds
+[03:17:20] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:overworld
+[03:17:20] [Server thread/INFO]: [ChunkHolderManager] Waiting 60s for chunk system to halt for world 'minecraft:overworld'
+[03:17:20] [Server thread/INFO]: [ChunkHolderManager] Halted chunk system for world 'minecraft:overworld'
+[03:17:20] [Server thread/INFO]: [ChunkHolderManager] Saving all chunkholders for world 'minecraft:overworld'
+[03:17:20] [Server thread/INFO]: [ChunkHolderManager] Saved 0 block chunks, 0 entity chunks, 0 poi chunks in world 'minecraft:overworld' in 0.00s
+[03:17:20] [Server thread/INFO]: [ChunkHolderManager] Waiting 60s for chunk I/O to halt for world 'minecraft:overworld'
+[03:17:20] [Server thread/INFO]: [ChunkHolderManager] Halted I/O scheduler for world 'minecraft:overworld'
+[03:17:20] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_nether
+[03:17:20] [Server thread/INFO]: [ChunkHolderManager] Waiting 60s for chunk system to halt for world 'minecraft:the_nether'
+[03:17:20] [Server thread/INFO]: [ChunkHolderManager] Halted chunk system for world 'minecraft:the_nether'
+[03:17:20] [Server thread/INFO]: [ChunkHolderManager] Saving all chunkholders for world 'minecraft:the_nether'
+[03:17:20] [Server thread/INFO]: [ChunkHolderManager] Saved 0 block chunks, 0 entity chunks, 0 poi chunks in world 'minecraft:the_nether' in 0.00s
+[03:17:20] [Server thread/INFO]: [ChunkHolderManager] Waiting 60s for chunk I/O to halt for world 'minecraft:the_nether'
+[03:17:20] [Server thread/INFO]: [ChunkHolderManager] Halted I/O scheduler for world 'minecraft:the_nether'
+[03:17:20] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_end
+[03:17:20] [Server thread/INFO]: [ChunkHolderManager] Waiting 60s for chunk system to halt for world 'minecraft:the_end'
+[03:17:20] [Server thread/INFO]: [ChunkHolderManager] Halted chunk system for world 'minecraft:the_end'
+[03:17:20] [Server thread/INFO]: [ChunkHolderManager] Saving all chunkholders for world 'minecraft:the_end'
+[03:17:20] [Server thread/INFO]: [ChunkHolderManager] Saved 0 block chunks, 0 entity chunks, 0 poi chunks in world 'minecraft:the_end' in 0.00s
+[03:17:20] [Server thread/INFO]: [ChunkHolderManager] Waiting 60s for chunk I/O to halt for world 'minecraft:the_end'
+[03:17:20] [Server thread/INFO]: [ChunkHolderManager] Halted I/O scheduler for world 'minecraft:the_end'
+[03:17:20] [Server thread/INFO]: Waiting for all RegionFile I/O tasks to complete...
+[03:17:20] [Server thread/INFO]: All RegionFile I/O tasks to complete
+[03:17:20] [Server thread/INFO]: [MoonriseCommon] Awaiting termination of worker pool for up to 60s...
+[03:17:20] [Server thread/INFO]: [MoonriseCommon] Awaiting termination of I/O pool for up to 60s...

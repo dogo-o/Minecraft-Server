@@ -407,7 +407,7 @@ namespace MineSyncApp.UI
             _sidebarPanel.BackColor = Theme.BgSidebar;
             _sidebarPanel.Padding = new Padding(12);
 
-            Label lblBrand = Theme.CreateLabel("MineSync PRO", new Font("Segoe UI", 15f, FontStyle.Bold), Theme.Emerald);
+            Label lblBrand = Theme.CreateLabel("MineSync PRO", Theme.FontBrand, Theme.Emerald);
             lblBrand.Location = new Point(14, 16);
 
             Label lblBrandSub = Theme.CreateLabel("Servidor Descentralizado", Theme.FontSmall, Theme.TextMuted);

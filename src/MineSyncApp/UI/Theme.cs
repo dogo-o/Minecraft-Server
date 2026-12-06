@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Text;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using MineSyncApp.Core;
@@ -113,11 +115,51 @@ namespace MineSyncApp.UI
         public static readonly Color Rose = Color.FromArgb(225, 29, 72);
         public static readonly Color Crimson = Color.FromArgb(153, 27, 27);
 
-        public static readonly Font FontBase = new Font("Segoe UI", 9.5f, FontStyle.Regular);
-        public static readonly Font FontBold = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-        public static readonly Font FontTitle = new Font("Segoe UI", 12f, FontStyle.Bold);
-        public static readonly Font FontSmall = new Font("Segoe UI", 8.5f, FontStyle.Regular);
-        public static readonly Font FontMono = new Font("Consolas", 9.5f, FontStyle.Regular);
+        private static readonly HashSet<string> InstalledFonts = LoadInstalledFonts();
+
+        private static HashSet<string> LoadInstalledFonts()
+        {
+            HashSet<string> set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                using (InstalledFontCollection col = new InstalledFontCollection())
+                {
+                    foreach (FontFamily fam in col.Families)
+                    {
+                        set.Add(fam.Name);
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return set;
+        }
+
+        public static Font PickFont(string[] preferred, float size, FontStyle style, string fallback)
+        {
+            foreach (string name in preferred)
+            {
+                if (InstalledFonts.Contains(name))
+                {
+                    try
+                    {
+                        return new Font(name, size, style);
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+            return new Font(fallback, size, style);
+        }
+
+        public static readonly Font FontBase = PickFont(new string[] { "Segoe UI Variable Text", "Bahnschrift", "Segoe UI" }, 9.5f, FontStyle.Regular, "Segoe UI");
+        public static readonly Font FontBold = PickFont(new string[] { "Segoe UI Variable Text Semibold", "Segoe UI Variable Text", "Segoe UI Semibold", "Segoe UI" }, 9.5f, FontStyle.Bold, "Segoe UI");
+        public static readonly Font FontTitle = PickFont(new string[] { "Segoe UI Variable Display Semib", "Segoe UI Variable Display", "Bahnschrift SemiBold", "Segoe UI" }, 12f, FontStyle.Bold, "Segoe UI");
+        public static readonly Font FontBrand = PickFont(new string[] { "Segoe UI Variable Display", "Bahnschrift SemiBold", "Segoe UI" }, 15f, FontStyle.Bold, "Segoe UI");
+        public static readonly Font FontSmall = PickFont(new string[] { "Segoe UI Variable Small", "Segoe UI Variable Text", "Segoe UI" }, 8.5f, FontStyle.Regular, "Segoe UI");
+        public static readonly Font FontMono = PickFont(new string[] { "Cascadia Mono", "Cascadia Code", "Ubuntu Sans Mono", "Consolas" }, 9.5f, FontStyle.Regular, "Consolas");
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);

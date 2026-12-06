@@ -57,8 +57,14 @@ namespace MineSyncApp
             {
                 if (!createdNew)
                 {
-                    // Notify running instance to restore from tray/focus and exit
+                    // Notify running instance to restore from tray/focus and show clear notice
                     PostMessage(HwndBroadcast, ShowExistingWindowMessage, IntPtr.Zero, IntPtr.Zero);
+                    MessageBox.Show(
+                        "O MineSync Pro já está aberto!\n\nVerifique a janela já aberta ou clique no ícone na bandeja do sistema (flechinha ^ perto do relógio).",
+                        "MineSync Pro — Já em Execução",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information
+                    );
                     return 0;
                 }
 
