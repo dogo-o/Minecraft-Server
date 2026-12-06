@@ -28,6 +28,11 @@ namespace MineSyncApp
         [DllImport("user32.dll")]
         private static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
+        [DllImport("user32.dll")]
+        private static extern bool AllowSetForegroundWindow(int dwProcessId);
+
+        private const int AsfwAny = -1;
+        public const string ActivateEventName = @"Local\MineSyncPro_ActivateEvent";
         private static readonly IntPtr HwndBroadcast = new IntPtr(0xFFFF);
         public static readonly int ShowExistingWindowMessage = RegisterWindowMessage("MINESYNC_PRO_SHOW_EXISTING_WINDOW");
 
@@ -57,14 +62,18 @@ namespace MineSyncApp
             {
                 if (!createdNew)
                 {
-                    // Notify running instance to restore from tray/focus and show clear notice
+                    try { AllowSetForegroundWindow(AsfwAny); } catch { }
+                    try
+                    {
+                        using (EventWaitHandle activateEvent = EventWaitHandle.OpenExisting(ActivateEventName))
+                        {
+                            activateEvent.Set();
+                        }
+                    }
+                    catch
+                    {
+                    }
                     PostMessage(HwndBroadcast, ShowExistingWindowMessage, IntPtr.Zero, IntPtr.Zero);
-                    MessageBox.Show(
-                        "O MineSync Pro já está aberto!\n\nVerifique a janela já aberta ou clique no ícone na bandeja do sistema (flechinha ^ perto do relógio).",
-                        "MineSync Pro — Já em Execução",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Information
-                    );
                     return 0;
                 }
 

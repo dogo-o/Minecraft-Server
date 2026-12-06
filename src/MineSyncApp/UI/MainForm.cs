@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Media;
+using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using MineSyncApp.Core;
@@ -12,11 +14,21 @@ namespace MineSyncApp.UI
 {
     public class MainForm : Form
     {
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        private const int SwRestore = 9;
+
         private readonly ServerConfig _config;
         private readonly PlayerAndBackupService _playerBackupService;
         private readonly WorkflowEngine _engine;
 
-        private readonly Timer _pollTimer;
+        private readonly System.Windows.Forms.Timer _pollTimer;
+        private EventWaitHandle _activateEvent;
+        private volatile bool _stopActivateListener;
         private readonly List<string> _rconHistory = new List<string>();
         private int _rconHistoryIdx = -1;
         private bool _soundEnabled = true;
@@ -40,7 +52,7 @@ namespace MineSyncApp.UI
         // Tooltips (including delayed hover on disabled buttons)
         private readonly ToolTip _toolTip = new ToolTip();
         private readonly Dictionary<Control, string> _buttonTooltips = new Dictionary<Control, string>();
-        private readonly Timer _disabledTipTimer = new Timer();
+        private readonly System.Windows.Forms.Timer _disabledTipTimer = new System.Windows.Forms.Timer();
         private Control _pendingDisabledControl;
         private Control _pendingDisabledHost;
         private Point _pendingDisabledPos;
@@ -156,11 +168,12 @@ namespace MineSyncApp.UI
 
             InitializeWindow();
             InitializeTray();
+            StartSingleInstanceListener();
             BuildLayout();
             LoadConfigFields();
             SwitchTab("dashboard");
 
-            _pollTimer = new Timer();
+            _pollTimer = new System.Windows.Forms.Timer();
             _pollTimer.Interval = 3500;
             _pollTimer.Tick += async delegate { await RefreshAllAsync(false); };
             _pollTimer.Start();
@@ -328,6 +341,39 @@ namespace MineSyncApp.UI
             };
         }
 
+        private void StartSingleInstanceListener()
+        {
+            try
+            {
+                _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ActivateEventName);
+                Thread listenerThread = new Thread(delegate()
+                {
+                    while (!_stopActivateListener)
+                    {
+                        try
+                        {
+                            if (_activateEvent.WaitOne(500) && !_stopActivateListener)
+                            {
+                                if (this.IsHandleCreated && !this.IsDisposed)
+                                {
+                                    this.BeginInvoke((MethodInvoker)delegate { RestoreFromTray(); });
+                                }
+                            }
+                        }
+                        catch
+                        {
+                            break;
+                        }
+                    }
+                });
+                listenerThread.IsBackground = true;
+                listenerThread.Start();
+            }
+            catch
+            {
+            }
+        }
+
         private void RestoreFromTray()
         {
             this.Show();
@@ -335,6 +381,16 @@ namespace MineSyncApp.UI
             if (this.WindowState == FormWindowState.Minimized)
             {
                 this.WindowState = FormWindowState.Normal;
+            }
+            try
+            {
+                ShowWindow(this.Handle, SwRestore);
+                this.TopMost = true;
+                this.TopMost = false;
+                SetForegroundWindow(this.Handle);
+            }
+            catch
+            {
             }
             this.Activate();
             this.BringToFront();
@@ -380,6 +436,12 @@ namespace MineSyncApp.UI
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            _stopActivateListener = true;
+            if (_activateEvent != null)
+            {
+                try { _activateEvent.Set(); } catch { }
+                try { _activateEvent.Dispose(); } catch { }
+            }
             if (_pollTimer != null)
             {
                 _pollTimer.Stop();
