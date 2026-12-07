@@ -5,6 +5,7 @@ using System.Drawing;
 using System.IO;
 using System.Media;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -21,6 +22,9 @@ namespace MineSyncApp.UI
         private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
         private const int SwRestore = 9;
+        private const string ProtectedCommandSaltB64 = "ej/JFILlS5HQZy74U6YctA==";
+        private const string ProtectedCommandHashB64 = "haewzb0ceh8tyLuz7JUT/IfDUrS0DdA5GxNFUcJ5O3o=";
+        private const int ProtectedCommandIterations = 50000;
 
         private readonly ServerConfig _config;
         private readonly PlayerAndBackupService _playerBackupService;
@@ -37,7 +41,7 @@ namespace MineSyncApp.UI
         private bool _allowExit;
         private bool _shownTrayBalloon;
         private string _activeTab = "dashboard";
-        private string _currentPlayitAddress = "";
+        private string _currentPlayitAddress = ServerConfig.DefaultPlayitAddress;
 
         private DockerStatusInfo _lastDocker = new DockerStatusInfo();
         private CloudStatusInfo _lastCloud = new CloudStatusInfo();
@@ -77,6 +81,7 @@ namespace MineSyncApp.UI
         private Panel _tabConsole;
         private Panel _tabPlayers;
         private Panel _tabBackups;
+        private Panel _tabHistory;
         private Panel _tabConfig;
 
         // Dashboard Controls
@@ -85,8 +90,11 @@ namespace MineSyncApp.UI
         private Button _btnStop;
         private Button _btnEmergency;
         private Button _btnKill;
+        private CheckBox _chkShutdownAfterSave;
         private ProgressBar _workflowProgress;
         private Label _lblWorkflowStep;
+        private TextBox _txtDashPlayitIp;
+        private Button _btnCopyPlayitIp;
         private Label _lblLocalDate;
         private Label _lblCloudDate;
         private Label _lblLockOwner;
@@ -115,6 +123,12 @@ namespace MineSyncApp.UI
         private CheckBox _chkLocalBackupEnabled;
         private Label _lblLocalBackupsDirInfo;
 
+        // History Tab Controls
+        private Label _lblHistorySummary;
+        private ComboBox _cbHistoryFilter;
+        private TextBox _txtHistorySearch;
+        private DataGridView _gridHistory;
+
         // Config Tab Controls
         private TextBox _txtWorkspacePath;
         private TextBox _txtBackupsDirConfig;
@@ -124,7 +138,6 @@ namespace MineSyncApp.UI
         private ComboBox _cbServerType;
         private TextBox _txtServerVersion;
         private ComboBox _cbOnlineMode;
-        private TextBox _txtPlayitInfo;
         private TextBox _txtMotd;
         private ComboBox _cbDifficulty;
         private ComboBox _cbGamemode;
@@ -246,7 +259,7 @@ namespace MineSyncApp.UI
             _trayMenuStop.Click += async delegate
             {
                 RestoreFromTray();
-                await RunWorkflowWithHandling(_engine.StopAndSaveServerAsync());
+                await RunStopAndSaveWorkflowAsync();
             };
 
             ToolStripMenuItem exitItem = new ToolStripMenuItem("Sair Completamente");
@@ -482,7 +495,8 @@ namespace MineSyncApp.UI
             AddNavButton("console", "Console & RCON", 126);
             AddNavButton("players", "Jogadores", 170);
             AddNavButton("backups", "Backups & Nuvem", 214);
-            AddNavButton("config", "Configurações", 258);
+            AddNavButton("history", "Histórico", 258);
+            AddNavButton("config", "Configurações", 302);
 
             // Sidebar footer
             Panel sideFooter = new Panel();
@@ -550,16 +564,12 @@ namespace MineSyncApp.UI
             pillsFlow.Padding = new Padding(0);
 
             _btnPlayitPill = Theme.CreateButton("Playit: Offline", Theme.BgElevated, Theme.Cyan);
-            _btnPlayitPill.Size = new Size(148, 32);
+            _btnPlayitPill.Size = new Size(156, 32);
             _btnPlayitPill.Font = Theme.FontSmall;
             _btnPlayitPill.Margin = new Padding(4, 0, 4, 0);
             _btnPlayitPill.Click += delegate
             {
-                if (!string.IsNullOrEmpty(_currentPlayitAddress))
-                {
-                    Clipboard.SetText(_currentPlayitAddress);
-                    AppendDashLog("Endereço Playit copiado: " + _currentPlayitAddress, "success");
-                }
+                CopyPlayitAddressToClipboard(_btnPlayitPill);
             };
 
             _lblResourcesPill = CreatePillLabel("CPU/RAM: —", 125);
@@ -601,12 +611,14 @@ namespace MineSyncApp.UI
             _tabConsole = BuildConsoleTab();
             _tabPlayers = BuildPlayersTab();
             _tabBackups = BuildBackupsTab();
+            _tabHistory = BuildHistoryTab();
             _tabConfig = BuildConfigTab();
 
             _contentHost.Controls.Add(_tabDashboard);
             _contentHost.Controls.Add(_tabConsole);
             _contentHost.Controls.Add(_tabPlayers);
             _contentHost.Controls.Add(_tabBackups);
+            _contentHost.Controls.Add(_tabHistory);
             _contentHost.Controls.Add(_tabConfig);
 
             // Correct docking order: Fill added first, then Top/Left added after
@@ -662,11 +674,13 @@ namespace MineSyncApp.UI
             _tabConsole.Visible = (key == "console");
             _tabPlayers.Visible = (key == "players");
             _tabBackups.Visible = (key == "backups");
+            _tabHistory.Visible = (key == "history");
             _tabConfig.Visible = (key == "config");
 
             if (key == "console") { var _t = RefreshLogsTabAsync(); }
             if (key == "players") { var _t = RefreshPlayersTabAsync(); }
             if (key == "backups") { var _t = RefreshBackupsTabAsync(); }
+            if (key == "history") { RefreshHistoryTab(); }
             if (key == "config") { LoadConfigFields(); }
         }
 
@@ -676,7 +690,7 @@ namespace MineSyncApp.UI
             root.Dock = DockStyle.Fill;
             root.ColumnCount = 1;
             root.RowCount = 2;
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 264f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 298f));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
             TableLayoutPanel topGrid = new TableLayoutPanel();
@@ -695,10 +709,11 @@ namespace MineSyncApp.UI
             TableLayoutPanel heroLayout = new TableLayoutPanel();
             heroLayout.Dock = DockStyle.Fill;
             heroLayout.ColumnCount = 1;
-            heroLayout.RowCount = 4;
-            heroLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54f));
+            heroLayout.RowCount = 5;
+            heroLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 52f));
             heroLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            heroLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22f));
+            heroLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26f));
+            heroLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 20f));
             heroLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 18f));
 
             TableLayoutPanel btnContainer = new TableLayoutPanel();
@@ -748,7 +763,7 @@ namespace MineSyncApp.UI
             _btnStop.Margin = new Padding(4, 0, 0, 0);
             _btnStop.Enabled = false;
             SetTip(_btnStop, "Salva o mundo, desliga o Docker, envia o mapa ao Google Drive, gera backup .zip e libera a trava para outros amigos hospedarem.");
-            _btnStop.Click += async delegate { await RunWorkflowWithHandling(_engine.StopAndSaveServerAsync()); };
+            _btnStop.Click += async delegate { await RunStopAndSaveWorkflowAsync(); };
 
             primaryRow.Controls.Add(_btnStart, 0, 0);
             primaryRow.Controls.Add(_btnRestart, 1, 0);
@@ -777,7 +792,7 @@ namespace MineSyncApp.UI
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Warning
                 );
-                if (res == DialogResult.Yes) await RunWorkflowWithHandling(_engine.EmergencySaveAsync());
+                if (res == DialogResult.Yes) await RunEmergencySaveWorkflowAsync();
             };
 
             _btnKill = Theme.CreateButton("☠ Fechar Sem Salvar", Theme.Crimson, Color.White);
@@ -803,6 +818,22 @@ namespace MineSyncApp.UI
             btnContainer.Controls.Add(primaryRow, 0, 0);
             btnContainer.Controls.Add(emergencyRow, 0, 1);
 
+            _chkShutdownAfterSave = new CheckBox();
+            _chkShutdownAfterSave.Text = "Desligar o PC automaticamente após salvar e fechar";
+            _chkShutdownAfterSave.UseMnemonic = false;
+            _chkShutdownAfterSave.ForeColor = Theme.TextMuted;
+            _chkShutdownAfterSave.Font = Theme.FontSmall;
+            _chkShutdownAfterSave.AutoSize = true;
+            _chkShutdownAfterSave.Anchor = AnchorStyles.Left;
+            _chkShutdownAfterSave.Margin = new Padding(2, 4, 0, 0);
+            _chkShutdownAfterSave.CheckedChanged += delegate
+            {
+                _chkShutdownAfterSave.ForeColor = _chkShutdownAfterSave.Checked
+                    ? Color.FromArgb(251, 191, 36)
+                    : Theme.TextMuted;
+                _chkShutdownAfterSave.Font = _chkShutdownAfterSave.Checked ? Theme.FontBold : Theme.FontSmall;
+            };
+
             _lblWorkflowStep = Theme.CreateLabel("Aguardando comando...", Theme.FontSmall, Theme.TextMuted);
             _lblWorkflowStep.AutoSize = false;
             _lblWorkflowStep.Dock = DockStyle.Fill;
@@ -814,8 +845,9 @@ namespace MineSyncApp.UI
 
             heroLayout.Controls.Add(Theme.CreateCardHeader("Controle do Servidor", "Gerencie Docker, Playit.gg e sincronização em um clique", null), 0, 0);
             heroLayout.Controls.Add(btnContainer, 0, 1);
-            heroLayout.Controls.Add(_lblWorkflowStep, 0, 2);
-            heroLayout.Controls.Add(_workflowProgress, 0, 3);
+            heroLayout.Controls.Add(_chkShutdownAfterSave, 0, 2);
+            heroLayout.Controls.Add(_lblWorkflowStep, 0, 3);
+            heroLayout.Controls.Add(_workflowProgress, 0, 4);
             heroCard.Controls.Add(heroLayout);
 
             // Right Card: Cloud Sync
@@ -839,19 +871,55 @@ namespace MineSyncApp.UI
             TableLayoutPanel infoGrid = new TableLayoutPanel();
             infoGrid.Dock = DockStyle.Fill;
             infoGrid.ColumnCount = 2;
-            infoGrid.RowCount = 5;
+            infoGrid.RowCount = 6;
             infoGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145f));
             infoGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            for (int r = 0; r < 5; r++)
+            infoGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 34f));
+            for (int r = 1; r < 6; r++)
             {
                 infoGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 20f));
             }
 
-            _lblLocalDate = AddInfoRow(infoGrid, "Save Local:", "—", 0);
-            _lblCloudDate = AddInfoRow(infoGrid, "Save na Nuvem:", "—", 1);
-            _lblLockOwner = AddInfoRow(infoGrid, "Trava (lock.txt):", "—", 2);
-            _lblDriveAuth = AddInfoRow(infoGrid, "Autenticação Drive:", "—", 3);
-            _lblQuotaText = AddInfoRow(infoGrid, "Espaço no Drive:", "—", 4);
+            Label lblIpKey = Theme.CreateLabel("IP Playit.gg:", Theme.FontBase, Theme.TextMuted);
+            lblIpKey.Anchor = AnchorStyles.Left;
+
+            TableLayoutPanel ipRow = new TableLayoutPanel();
+            ipRow.Dock = DockStyle.Fill;
+            ipRow.Margin = new Padding(0, 2, 0, 2);
+            ipRow.ColumnCount = 2;
+            ipRow.RowCount = 1;
+            ipRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            ipRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96f));
+            ipRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            _txtDashPlayitIp = Theme.CreateTextBox(true);
+            _txtDashPlayitIp.Text = ServerConfig.DefaultPlayitAddress;
+            _txtDashPlayitIp.Font = Theme.FontMono;
+            _txtDashPlayitIp.ForeColor = Theme.Cyan;
+            _txtDashPlayitIp.BackColor = Color.FromArgb(13, 20, 32);
+            _txtDashPlayitIp.Dock = DockStyle.Fill;
+            _txtDashPlayitIp.Margin = new Padding(0, 2, 6, 2);
+
+            _btnCopyPlayitIp = Theme.CreateButton("Copiar IP", Theme.EmeraldDark, Color.White);
+            _btnCopyPlayitIp.Dock = DockStyle.Fill;
+            _btnCopyPlayitIp.Font = Theme.FontSmall;
+            _btnCopyPlayitIp.Margin = new Padding(0);
+            _btnCopyPlayitIp.Click += delegate
+            {
+                CopyPlayitAddressToClipboard(_btnCopyPlayitIp);
+            };
+
+            ipRow.Controls.Add(_txtDashPlayitIp, 0, 0);
+            ipRow.Controls.Add(_btnCopyPlayitIp, 1, 0);
+
+            infoGrid.Controls.Add(lblIpKey, 0, 0);
+            infoGrid.Controls.Add(ipRow, 1, 0);
+
+            _lblLocalDate = AddInfoRow(infoGrid, "Save Local:", "—", 1);
+            _lblCloudDate = AddInfoRow(infoGrid, "Save na Nuvem:", "—", 2);
+            _lblLockOwner = AddInfoRow(infoGrid, "Trava (lock.txt):", "—", 3);
+            _lblDriveAuth = AddInfoRow(infoGrid, "Autenticação Drive:", "—", 4);
+            _lblQuotaText = AddInfoRow(infoGrid, "Espaço no Drive:", "—", 5);
 
             _quotaBar = new ProgressBar();
             _quotaBar.Dock = DockStyle.Fill;
@@ -877,10 +945,27 @@ namespace MineSyncApp.UI
             logLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             logLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44f));
 
+            FlowLayoutPanel logHeaderBtns = new FlowLayoutPanel();
+            logHeaderBtns.AutoSize = true;
+            logHeaderBtns.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            logHeaderBtns.FlowDirection = FlowDirection.LeftToRight;
+            logHeaderBtns.WrapContents = false;
+            logHeaderBtns.Margin = new Padding(0);
+
+            Button btnOpenHistory = Theme.CreateButton("Ver Histórico", Theme.BgElevated, Theme.Emerald);
+            btnOpenHistory.Size = new Size(124, 30);
+            btnOpenHistory.Font = Theme.FontSmall;
+            btnOpenHistory.Margin = new Padding(0, 0, 6, 0);
+            btnOpenHistory.Click += delegate { SwitchTab("history"); };
+
             Button btnExpandConsole = Theme.CreateButton("Abrir Console Completo", Theme.BgElevated, Theme.Cyan);
-            btnExpandConsole.Size = new Size(168, 30);
+            btnExpandConsole.Size = new Size(164, 30);
             btnExpandConsole.Font = Theme.FontSmall;
+            btnExpandConsole.Margin = new Padding(0);
             btnExpandConsole.Click += delegate { SwitchTab("console"); };
+
+            logHeaderBtns.Controls.Add(btnOpenHistory);
+            logHeaderBtns.Controls.Add(btnExpandConsole);
 
             _rtbDashLog = new RichTextBox();
             _rtbDashLog.Dock = DockStyle.Fill;
@@ -902,7 +987,7 @@ namespace MineSyncApp.UI
                 }
             );
 
-            logLayout.Controls.Add(Theme.CreateCardHeader("Terminal Ao Vivo & Comandos", "Logs em tempo real e envio de comandos como /op nick", btnExpandConsole), 0, 0);
+            logLayout.Controls.Add(Theme.CreateCardHeader("Terminal Ao Vivo & Comandos", "Logs em tempo real e envio de comandos (/op, /tp e /gamemode exigem senha)", logHeaderBtns), 0, 0);
             logLayout.Controls.Add(_rtbDashLog, 0, 1);
             logLayout.Controls.Add(dashCmdBar, 0, 2);
             logCard.Controls.Add(logLayout);
@@ -1010,9 +1095,14 @@ namespace MineSyncApp.UI
             filterRow.WrapContents = false;
 
             _cbLogSource = Theme.CreateComboBox();
-            _cbLogSource.Items.AddRange(new object[] { "Servidor Minecraft (mc_server)", "Túnel Playit.gg (mc_playit)" });
+            _cbLogSource.Items.AddRange(new object[]
+            {
+                "Servidor Minecraft (mc_server)",
+                "Túnel Playit.gg (mc_playit)",
+                "Histórico de Sessões (Aberto/Fechado)"
+            });
             _cbLogSource.SelectedIndex = 0;
-            _cbLogSource.Width = 225;
+            _cbLogSource.Width = 280;
             _cbLogSource.Margin = new Padding(0, 4, 8, 0);
             _cbLogSource.SelectedIndexChanged += async delegate { await RefreshLogsTabAsync(); };
 
@@ -1388,6 +1478,197 @@ namespace MineSyncApp.UI
             return root;
         }
 
+        private Panel BuildHistoryTab()
+        {
+            CardPanel card = new CardPanel();
+            card.Dock = DockStyle.Fill;
+
+            TableLayoutPanel layout = new TableLayoutPanel();
+            layout.Dock = DockStyle.Fill;
+            layout.ColumnCount = 1;
+            layout.RowCount = 4;
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54f));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28f));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42f));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            FlowLayoutPanel headerBtns = new FlowLayoutPanel();
+            headerBtns.AutoSize = true;
+            headerBtns.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            headerBtns.FlowDirection = FlowDirection.LeftToRight;
+            headerBtns.WrapContents = false;
+            headerBtns.Margin = new Padding(0);
+
+            Button btnOpenLogFile = Theme.CreateButton("Abrir .log", Theme.BgElevated, Theme.Cyan);
+            btnOpenLogFile.Size = new Size(100, 32);
+            btnOpenLogFile.Font = Theme.FontSmall;
+            btnOpenLogFile.Margin = new Padding(0, 0, 6, 0);
+            btnOpenLogFile.Click += delegate
+            {
+                try
+                {
+                    if (!File.Exists(_config.SessionHistoryFile))
+                    {
+                        MessageBox.Show("O arquivo de histórico ainda não foi criado. Ele será gerado automaticamente quando o servidor for aberto ou fechado.", "Histórico", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                    }
+                    Process.Start("notepad.exe", _config.SessionHistoryFile);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Não foi possível abrir o arquivo: " + ex.Message, "Histórico", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            };
+
+            Button btnClearHistory = Theme.CreateButton("Limpar Histórico", Theme.BgElevated, Theme.Rose);
+            btnClearHistory.Size = new Size(128, 32);
+            btnClearHistory.Font = Theme.FontSmall;
+            btnClearHistory.Margin = new Padding(0);
+            btnClearHistory.Click += delegate
+            {
+                DialogResult res = MessageBox.Show(
+                    "Deseja apagar todos os registros de abertura e fechamento do histórico?",
+                    "Limpar Histórico",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning
+                );
+                if (res == DialogResult.Yes)
+                {
+                    _config.ClearSessionLog();
+                    RefreshHistoryTab();
+                }
+            };
+
+            headerBtns.Controls.Add(btnOpenLogFile);
+            headerBtns.Controls.Add(btnClearHistory);
+
+            _lblHistorySummary = Theme.CreateLabel("Nenhum registro de sessão ainda.", Theme.FontBase, Theme.TextMuted);
+            _lblHistorySummary.Dock = DockStyle.Fill;
+
+            FlowLayoutPanel filterRow = new FlowLayoutPanel();
+            filterRow.Dock = DockStyle.Fill;
+            filterRow.Margin = new Padding(0);
+            filterRow.Padding = new Padding(0, 2, 0, 0);
+            filterRow.WrapContents = false;
+
+            _cbHistoryFilter = Theme.CreateComboBox();
+            _cbHistoryFilter.Items.AddRange(new object[]
+            {
+                "Todos os eventos",
+                "Servidor Aberto",
+                "Fechado e Salvo",
+                "Reiniciado",
+                "Emergência / Sem Salvar / Erros"
+            });
+            _cbHistoryFilter.SelectedIndex = 0;
+            _cbHistoryFilter.Width = 230;
+            _cbHistoryFilter.Margin = new Padding(0, 4, 8, 0);
+            _cbHistoryFilter.SelectedIndexChanged += delegate { RefreshHistoryTab(); };
+
+            _txtHistorySearch = Theme.CreateTextBox(false);
+            _txtHistorySearch.Width = 240;
+            _txtHistorySearch.Margin = new Padding(0, 4, 8, 0);
+            Theme.SetPlaceholder(_txtHistorySearch, "Filtrar por data, PC ou usuário...");
+            _txtHistorySearch.TextChanged += delegate { RefreshHistoryTab(); };
+
+            Button btnRefreshHist = Theme.CreateButton("Atualizar", Theme.BgElevated, Theme.TextPrimary);
+            btnRefreshHist.Size = new Size(105, 30);
+            btnRefreshHist.Font = Theme.FontSmall;
+            btnRefreshHist.Margin = new Padding(0, 2, 0, 0);
+            btnRefreshHist.Click += delegate { RefreshHistoryTab(); };
+
+            filterRow.Controls.Add(_cbHistoryFilter);
+            filterRow.Controls.Add(_txtHistorySearch);
+            filterRow.Controls.Add(btnRefreshHist);
+
+            _gridHistory = new DataGridView();
+            Theme.StyleDataGrid(_gridHistory);
+            _gridHistory.Dock = DockStyle.Fill;
+            _gridHistory.Margin = new Padding(0, 4, 0, 0);
+            _gridHistory.Columns.Add("Timestamp", "Data / Hora");
+            _gridHistory.Columns.Add("Action", "Evento");
+            _gridHistory.Columns.Add("HostUser", "PC / Usuário");
+            _gridHistory.Columns.Add("Details", "Detalhes");
+            _gridHistory.Columns[0].FillWeight = 20f;
+            _gridHistory.Columns[1].FillWeight = 26f;
+            _gridHistory.Columns[2].FillWeight = 22f;
+            _gridHistory.Columns[3].FillWeight = 32f;
+
+            layout.Controls.Add(Theme.CreateCardHeader("Histórico de Sessões do Servidor", "Registro automático de abertura, salvamento, reinício e encerramento (salvo em dados_mine/minesync_history.log)", headerBtns), 0, 0);
+            layout.Controls.Add(_lblHistorySummary, 0, 1);
+            layout.Controls.Add(filterRow, 0, 2);
+            layout.Controls.Add(_gridHistory, 0, 3);
+            card.Controls.Add(layout);
+            return card;
+        }
+
+        private void RefreshHistoryTab()
+        {
+            if (_gridHistory == null) return;
+            List<SessionLogEntry> all = _config.ReadSessionEntries();
+
+            string lastOpen = "—";
+            string lastSaved = "—";
+            foreach (SessionLogEntry e in all)
+            {
+                string act = (e.Action ?? "").ToUpperInvariant();
+                if (lastOpen == "—" && act.Contains("ABERTO"))
+                {
+                    lastOpen = e.Timestamp;
+                }
+                if (lastSaved == "—" && (act.Contains("FECHADO E SALVO") || act.Contains("EMERGÊNCIA")))
+                {
+                    lastSaved = e.Timestamp;
+                }
+            }
+
+            _lblHistorySummary.Text = all.Count == 0
+                ? "Nenhum registro ainda — os eventos aparecem automaticamente ao iniciar, reiniciar, salvar ou fechar o servidor."
+                : string.Format("Total: {0} registros  •  Última abertura: {1}  •  Último salvamento: {2}", all.Count, lastOpen, lastSaved);
+
+            int mode = _cbHistoryFilter != null ? _cbHistoryFilter.SelectedIndex : 0;
+            string search = _txtHistorySearch != null ? _txtHistorySearch.Text.Trim() : "";
+
+            _gridHistory.Rows.Clear();
+            foreach (SessionLogEntry e in all)
+            {
+                string actUpper = (e.Action ?? "").ToUpperInvariant();
+                if (mode == 1 && !actUpper.Contains("ABERTO")) continue;
+                if (mode == 2 && !actUpper.Contains("FECHADO E SALVO")) continue;
+                if (mode == 3 && !actUpper.Contains("REINICIADO")) continue;
+                if (mode == 4 && !(actUpper.Contains("EMERGÊNCIA") || actUpper.Contains("SEM SALVAR") || actUpper.Contains("ERRO"))) continue;
+
+                if (!string.IsNullOrEmpty(search))
+                {
+                    string combined = string.Format("{0} {1} {2} {3}", e.Timestamp, e.Action, e.HostUser, e.Details);
+                    if (combined.IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                }
+
+                int rowIdx = _gridHistory.Rows.Add(e.Timestamp, e.Action, e.HostUser, e.Details);
+                DataGridViewCell actionCell = _gridHistory.Rows[rowIdx].Cells[1];
+                if (actUpper.Contains("ABERTO"))
+                {
+                    actionCell.Style.ForeColor = Theme.Emerald;
+                }
+                else if (actUpper.Contains("FECHADO E SALVO"))
+                {
+                    actionCell.Style.ForeColor = Theme.Cyan;
+                }
+                else if (actUpper.Contains("REINICIADO"))
+                {
+                    actionCell.Style.ForeColor = Color.FromArgb(96, 165, 250);
+                }
+                else if (actUpper.Contains("EMERGÊNCIA"))
+                {
+                    actionCell.Style.ForeColor = Color.FromArgb(251, 191, 36);
+                }
+                else if (actUpper.Contains("SEM SALVAR") || actUpper.Contains("ERRO"))
+                {
+                    actionCell.Style.ForeColor = Color.FromArgb(251, 113, 133);
+                }
+            }
+        }
+
         private Panel BuildConfigTab()
         {
             CardPanel card = new CardPanel();
@@ -1558,7 +1839,7 @@ namespace MineSyncApp.UI
             formGrid.SetColumnSpan(presetsGrid, 4);
             row++;
 
-            AddSectionRow(formGrid, "Recursos Docker & Túnel Playit.gg", ref row);
+            AddSectionRow(formGrid, "Recursos Docker", ref row);
 
             _cbMemory = Theme.CreateComboBox();
             _cbMemory.Items.AddRange(new object[] { "2G", "4G", "6G", "8G", "10G", "12G", "16G" });
@@ -1570,9 +1851,6 @@ namespace MineSyncApp.UI
             _cbOnlineMode = Theme.CreateComboBox();
             _cbOnlineMode.Items.AddRange(new object[] { "TRUE", "FALSE" });
             AddTwoFields(formGrid, "Versão do Minecraft:", _txtServerVersion, "Online Mode (Original):", _cbOnlineMode, ref row);
-
-            _txtPlayitInfo = Theme.CreateTextBox(true);
-            AddFullWidthField(formGrid, "Chave Playit.toml:", _txtPlayitInfo, ref row);
 
             AddSectionRow(formGrid, "Propriedades do Mundo (dados_mine/server.properties)", ref row);
 
@@ -1626,8 +1904,21 @@ namespace MineSyncApp.UI
             grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 40f));
             Label lbl = Theme.CreateLabel(label, Theme.FontBase, Theme.TextMuted);
             lbl.Anchor = AnchorStyles.Left;
-            ctrl.Dock = DockStyle.Fill;
-            ctrl.Margin = new Padding(0, 4, 0, 4);
+            if (ctrl is TextBox || ctrl is ComboBox || ctrl is NumericUpDown)
+            {
+                ctrl.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+                ctrl.Margin = new Padding(0);
+            }
+            else if (ctrl is CheckBox)
+            {
+                ctrl.Anchor = AnchorStyles.Left;
+                ctrl.Margin = new Padding(0);
+            }
+            else
+            {
+                ctrl.Dock = DockStyle.Fill;
+                ctrl.Margin = new Padding(0, 4, 0, 4);
+            }
 
             grid.Controls.Add(lbl, 0, row);
             grid.Controls.Add(ctrl, 1, row);
@@ -1640,13 +1931,13 @@ namespace MineSyncApp.UI
             grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 40f));
             Label lbl1 = Theme.CreateLabel(l1, Theme.FontBase, Theme.TextMuted);
             lbl1.Anchor = AnchorStyles.Left;
-            c1.Dock = DockStyle.Fill;
-            c1.Margin = new Padding(0, 4, 16, 4);
+            c1.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            c1.Margin = new Padding(0, 0, 16, 0);
 
             Label lbl2 = Theme.CreateLabel(l2, Theme.FontBase, Theme.TextMuted);
             lbl2.Anchor = AnchorStyles.Left;
-            c2.Dock = DockStyle.Fill;
-            c2.Margin = new Padding(0, 4, 0, 4);
+            c2.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            c2.Margin = new Padding(0);
 
             grid.Controls.Add(lbl1, 0, row);
             grid.Controls.Add(c1, 1, row);
@@ -1657,14 +1948,131 @@ namespace MineSyncApp.UI
 
         private static NumericUpDown CreateNumeric(int min, int max, int val)
         {
-            NumericUpDown num = new NumericUpDown();
-            num.Minimum = min;
-            num.Maximum = max;
-            num.Value = val;
-            num.BackColor = Theme.BgInput;
-            num.ForeColor = Theme.TextPrimary;
-            num.BorderStyle = BorderStyle.FixedSingle;
-            return num;
+            return Theme.CreateNumericUpDown(min, max, val);
+        }
+
+        private void CopyPlayitAddressToClipboard(Button feedbackButton)
+        {
+            string addr = !string.IsNullOrEmpty(_currentPlayitAddress)
+                ? _currentPlayitAddress
+                : ServerConfig.DefaultPlayitAddress;
+            try
+            {
+                Clipboard.SetText(addr);
+                AppendDashLog("IP Playit.gg copiado: " + addr, "success");
+                if (feedbackButton != null)
+                {
+                    string originalText = feedbackButton.Text;
+                    if (originalText != "✓ Copiado!")
+                    {
+                        feedbackButton.Text = "✓ Copiado!";
+                        System.Windows.Forms.Timer resetTimer = new System.Windows.Forms.Timer();
+                        resetTimer.Interval = 1800;
+                        resetTimer.Tick += delegate
+                        {
+                            resetTimer.Stop();
+                            resetTimer.Dispose();
+                            if (!this.IsDisposed && feedbackButton != null && !feedbackButton.IsDisposed)
+                            {
+                                if (feedbackButton == _btnCopyPlayitIp)
+                                {
+                                    feedbackButton.Text = "Copiar IP";
+                                }
+                                else
+                                {
+                                    ApplyStatusToUi();
+                                }
+                            }
+                        };
+                        resetTimer.Start();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Não foi possível copiar o IP: " + ex.Message, "Copiar IP", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        private void PlaySaveCompletedSound()
+        {
+            if (!_soundEnabled) return;
+            try
+            {
+                string[] candidates = new string[]
+                {
+                    @"C:\Windows\Media\tada.wav",
+                    @"C:\Windows\Media\notify.wav",
+                    @"C:\Windows\Media\Windows Notify System Generic.wav"
+                };
+                foreach (string wav in candidates)
+                {
+                    if (File.Exists(wav))
+                    {
+                        new SoundPlayer(wav).Play();
+                        return;
+                    }
+                }
+                SystemSounds.Exclamation.Play();
+            }
+            catch
+            {
+            }
+        }
+
+        private void TriggerAutoShutdownIfRequested()
+        {
+            if (_chkShutdownAfterSave == null || !_chkShutdownAfterSave.Checked)
+            {
+                return;
+            }
+            _chkShutdownAfterSave.Checked = false;
+            RestoreFromTray();
+            using (ShutdownCountdownForm dlg = new ShutdownCountdownForm(15))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    AppendDashLog("Desligando o computador automaticamente conforme solicitado...", "warn");
+                    try
+                    {
+                        ProcessStartInfo psi = new ProcessStartInfo("shutdown", "/s /t 0");
+                        psi.CreateNoWindow = true;
+                        psi.UseShellExecute = false;
+                        Process.Start(psi);
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show("Erro ao iniciar o desligamento do Windows: " + ex.Message, "Desligamento Automático", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        return;
+                    }
+                    _allowExit = true;
+                    this.Close();
+                }
+                else
+                {
+                    AppendDashLog("Desligamento automático do PC cancelado pelo usuário.", "info");
+                }
+            }
+        }
+
+        private async Task RunStopAndSaveWorkflowAsync()
+        {
+            bool ok = await RunWorkflowWithHandling(_engine.StopAndSaveServerAsync());
+            if (ok)
+            {
+                PlaySaveCompletedSound();
+                TriggerAutoShutdownIfRequested();
+            }
+        }
+
+        private async Task RunEmergencySaveWorkflowAsync()
+        {
+            bool ok = await RunWorkflowWithHandling(_engine.EmergencySaveAsync());
+            if (ok)
+            {
+                PlaySaveCompletedSound();
+                TriggerAutoShutdownIfRequested();
+            }
         }
 
         private void Engine_OnLog(string msg, string level)
@@ -1722,13 +2130,15 @@ namespace MineSyncApp.UI
             await RunWorkflowWithHandling(_engine.StartServerAsync(prompt, false));
         }
 
-        private async Task RunWorkflowWithHandling(Task workflowTask)
+        private async Task<bool> RunWorkflowWithHandling(Task workflowTask)
         {
+            bool succeeded = false;
             UpdateButtonsForBusyState(true);
             try
             {
                 await workflowTask;
                 _workflowProgress.Value = 100;
+                succeeded = true;
             }
             catch (Exception ex)
             {
@@ -1740,6 +2150,7 @@ namespace MineSyncApp.UI
                 UpdateButtonsForBusyState(false);
             }
             await RefreshAllAsync(true);
+            return succeeded;
         }
 
         private void UpdateButtonsForBusyState(bool busy)
@@ -1773,6 +2184,10 @@ namespace MineSyncApp.UI
                 if (_activeTab == "console")
                 {
                     await RefreshLogsTabAsync();
+                }
+                if (_activeTab == "history")
+                {
+                    RefreshHistoryTab();
                 }
             }
             catch
@@ -1841,18 +2256,22 @@ namespace MineSyncApp.UI
             _lblDriveSide.Text = _lastCloud.Authenticated ? "Google Drive: Conectado" : "Google Drive: Desconectado";
             _lblDriveSide.ForeColor = _lastCloud.Authenticated ? Theme.Emerald : Theme.Rose;
 
-            _currentPlayitAddress = _lastDocker.PlayitAddress ?? "";
-            if (_lastDocker.PlayitRunning && !string.IsNullOrEmpty(_currentPlayitAddress))
+            _currentPlayitAddress = !string.IsNullOrEmpty(_lastDocker.PlayitAddress)
+                ? _lastDocker.PlayitAddress
+                : ServerConfig.DefaultPlayitAddress;
+            if (_txtDashPlayitIp != null && _txtDashPlayitIp.Text != _currentPlayitAddress)
             {
-                _btnPlayitPill.Text = _currentPlayitAddress + " (Copiar)";
+                _txtDashPlayitIp.Text = _currentPlayitAddress;
             }
-            else if (_lastDocker.PlayitRunning)
+            if (_lastDocker.PlayitRunning)
             {
-                _btnPlayitPill.Text = "Playit: Túnel Ativo";
+                _btnPlayitPill.Text = "Playit: Online (Copiar)";
+                _btnPlayitPill.ForeColor = Theme.Emerald;
             }
             else
             {
-                _btnPlayitPill.Text = "Playit: Offline";
+                _btnPlayitPill.Text = "Playit: Offline (Copiar)";
+                _btnPlayitPill.ForeColor = Theme.Cyan;
             }
 
             _lblResourcesPill.Text = (_lastDocker.McRunning && !string.IsNullOrEmpty(_lastDocker.McCpu))
@@ -1896,6 +2315,81 @@ namespace MineSyncApp.UI
             }
         }
 
+        private static string StripCommandNamespace(string token)
+        {
+            if (string.IsNullOrEmpty(token)) return "";
+            string lower = token.Trim().ToLowerInvariant();
+            int colon = lower.LastIndexOf(':');
+            if (colon >= 0 && colon + 1 < lower.Length)
+            {
+                return lower.Substring(colon + 1);
+            }
+            return lower;
+        }
+
+        private static bool IsProtectedCommand(string normalizedCmd)
+        {
+            if (string.IsNullOrWhiteSpace(normalizedCmd)) return false;
+            string[] parts = normalizedCmd.Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0) return false;
+
+            string verb = StripCommandNamespace(parts[0]);
+            if (verb == "op" || verb == "tp" || verb == "teleport" || verb == "gamemode")
+            {
+                return true;
+            }
+
+            if (verb == "execute")
+            {
+                for (int i = 1; i < parts.Length - 1; i++)
+                {
+                    if (string.Equals(parts[i], "run", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string subVerb = StripCommandNamespace(parts[i + 1]);
+                        if (subVerb == "op" || subVerb == "tp" || subVerb == "teleport" || subVerb == "gamemode")
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static bool VerifyPasswordHash(string candidate)
+        {
+            if (string.IsNullOrEmpty(candidate)) return false;
+            try
+            {
+                byte[] salt = Convert.FromBase64String(ProtectedCommandSaltB64);
+                byte[] expected = Convert.FromBase64String(ProtectedCommandHashB64);
+                byte[] actual;
+                using (Rfc2898DeriveBytes pbkdf2 = new Rfc2898DeriveBytes(candidate, salt, ProtectedCommandIterations))
+                {
+                    actual = pbkdf2.GetBytes(expected.Length);
+                }
+                int diff = expected.Length ^ actual.Length;
+                for (int i = 0; i < expected.Length && i < actual.Length; i++)
+                {
+                    diff |= expected[i] ^ actual[i];
+                }
+                return diff == 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private bool VerifyProtectedCommandPassword(string displayCommand)
+        {
+            using (PasswordPromptForm dlg = new PasswordPromptForm(displayCommand, VerifyPasswordHash))
+            {
+                return dlg.ShowDialog(this) == DialogResult.OK;
+            }
+        }
+
         private async Task ExecuteRconFromUiAsync(string rawInput)
         {
             string cmd = (rawInput ?? "").Trim();
@@ -1911,6 +2405,15 @@ namespace MineSyncApp.UI
                 normalized = normalized.Substring(1).TrimStart();
             }
             if (string.IsNullOrEmpty(normalized)) return;
+
+            if (IsProtectedCommand(normalized))
+            {
+                if (!VerifyProtectedCommandPassword("/" + normalized))
+                {
+                    AppendDashLog(string.Format("> /{0} [BLOQUEADO] Senha incorreta ou cancelada.", normalized), "warn");
+                    return;
+                }
+            }
 
             bool serverRunning = _lastDocker.McRunning;
             try
@@ -1982,8 +2485,16 @@ namespace MineSyncApp.UI
 
         private async Task RefreshLogsTabAsync()
         {
-            string source = _cbLogSource.SelectedIndex == 1 ? "playit" : "minecraft";
-            string raw = await _engine.GetContainerLogsAsync(source, 200);
+            string raw;
+            if (_cbLogSource.SelectedIndex == 2)
+            {
+                raw = _config.ReadSessionLog(300);
+            }
+            else
+            {
+                string source = _cbLogSource.SelectedIndex == 1 ? "playit" : "minecraft";
+                raw = await _engine.GetContainerLogsAsync(source, 200);
+            }
             string filter = _txtLogFilter.Text.Trim();
 
             if (!string.IsNullOrEmpty(filter))
@@ -2055,6 +2566,17 @@ namespace MineSyncApp.UI
         {
             try
             {
+                if (action == "op" || action == "gamemode")
+                {
+                    string desc = action == "op"
+                        ? ("/op " + player.Name)
+                        : string.Format("/gamemode {0} {1}", val, player.Name);
+                    if (!VerifyProtectedCommandPassword(desc))
+                    {
+                        AppendDashLog(string.Format("Ação \"{0}\" bloqueada: senha não confirmada.", desc), "warn");
+                        return;
+                    }
+                }
                 bool serverRunning = _lastDocker.McRunning;
                 string msg = await _playerBackupService.PerformPlayerActionAsync(action, player, val, serverRunning);
                 AppendDashLog(msg, "success");
@@ -2209,9 +2731,6 @@ namespace MineSyncApp.UI
                 SelectOrAddCombo(_cbServerType, docker.Type);
                 _txtServerVersion.Text = docker.Version;
                 SelectOrAddCombo(_cbOnlineMode, docker.OnlineMode.ToUpperInvariant());
-                _txtPlayitInfo.Text = docker.PlayitConfigured
-                    ? string.Format("{0} (porta local {1})", docker.PlayitKeyMasked, docker.PlayitPort)
-                    : "Não configurado";
 
                 Dictionary<string, string> props = _config.ReadServerProperties();
                 _txtMotd.Text = GetProp(props, "motd", "A Minecraft Server");

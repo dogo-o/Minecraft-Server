@@ -355,8 +355,21 @@ namespace MineSyncApp.UI
             grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 38f));
             Label lbl = Theme.CreateLabel(label, Theme.FontBase, Theme.TextMuted);
             lbl.Anchor = AnchorStyles.Left;
-            ctrl.Dock = DockStyle.Fill;
-            ctrl.Margin = new Padding(0, 4, 0, 4);
+            if (ctrl is TextBox || ctrl is ComboBox || ctrl is NumericUpDown)
+            {
+                ctrl.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+                ctrl.Margin = new Padding(0);
+            }
+            else if (ctrl is CheckBox)
+            {
+                ctrl.Anchor = AnchorStyles.Left;
+                ctrl.Margin = new Padding(0);
+            }
+            else
+            {
+                ctrl.Dock = DockStyle.Fill;
+                ctrl.Margin = new Padding(0, 4, 0, 4);
+            }
             grid.Controls.Add(lbl, 0, row);
             grid.Controls.Add(ctrl, 1, row);
             grid.SetColumnSpan(ctrl, 3);
@@ -368,13 +381,13 @@ namespace MineSyncApp.UI
             grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 38f));
             Label lbl1 = Theme.CreateLabel(l1, Theme.FontBase, Theme.TextMuted);
             lbl1.Anchor = AnchorStyles.Left;
-            c1.Dock = DockStyle.Fill;
-            c1.Margin = new Padding(0, 4, 14, 4);
+            c1.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            c1.Margin = new Padding(0, 0, 14, 0);
 
             Label lbl2 = Theme.CreateLabel(l2, Theme.FontBase, Theme.TextMuted);
             lbl2.Anchor = AnchorStyles.Left;
-            c2.Dock = DockStyle.Fill;
-            c2.Margin = new Padding(0, 4, 0, 4);
+            c2.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            c2.Margin = new Padding(0);
 
             grid.Controls.Add(lbl1, 0, row);
             grid.Controls.Add(c1, 1, row);
@@ -385,14 +398,7 @@ namespace MineSyncApp.UI
 
         private static NumericUpDown CreateNumeric(int min, int max, int val)
         {
-            NumericUpDown num = new NumericUpDown();
-            num.Minimum = min;
-            num.Maximum = max;
-            num.Value = val;
-            num.BackColor = Theme.BgInput;
-            num.ForeColor = Theme.TextPrimary;
-            num.BorderStyle = BorderStyle.FixedSingle;
-            return num;
+            return Theme.CreateNumericUpDown(min, max, val);
         }
 
         private static void SelectOrAdd(ComboBox cb, string value)

@@ -366,7 +366,8 @@ namespace MineSyncApp.Core
                 tasks.Add(Task.Run(async delegate()
                 {
                     ProcessRunResult logRes = await RunProcessAsync("docker", "logs --tail 40 mc_playit", 6000, false).ConfigureAwait(false);
-                    info.PlayitAddress = ExtractPlayitAddress(logRes.StdOut + "\n" + logRes.StdErr);
+                    string detected = ExtractPlayitAddress(logRes.StdOut + "\n" + logRes.StdErr);
+                    info.PlayitAddress = !string.IsNullOrEmpty(detected) ? detected : ServerConfig.DefaultPlayitAddress;
                 }));
             }
 
@@ -722,6 +723,7 @@ namespace MineSyncApp.Core
                 }
 
                 Log("CONTAINERS INICIADOS! Aguardando o servidor ficar pronto para jogar...", "success");
+                _config.AppendSessionLog("SERVIDOR ABERTO", keepLocal ? "Mapa local mantido" : "Sincronizado do Google Drive");
             }
             finally
             {
@@ -763,10 +765,13 @@ namespace MineSyncApp.Core
                 }
                 await RunProcessAsync("docker", "compose down", 60000, true).ConfigureAwait(false);
 
+                _config.AppendSessionLog("SERVIDOR FECHADO E SALVO", "Enviando mapa atualizado para o Google Drive");
+
                 Step(3, 6, "Enviando mapa atualizado para o Google Drive");
                 ProcessRunResult syncRes = await RunRcloneAsync(string.Format("sync \"{0}\" \"{1}/dados_mine\" -v", _config.DadosMineDir, cloudBase), 600000, true).ConfigureAwait(false);
                 if (!syncRes.Ok)
                 {
+                    _config.AppendSessionLog("ERRO AO SALVAR", "Falha no upload para o Google Drive");
                     throw new InvalidOperationException("Falha ao enviar o mapa para o Google Drive! Trava mantida por segurança.");
                 }
 
@@ -839,10 +844,13 @@ namespace MineSyncApp.Core
                     await RunProcessAsync("docker", "compose down", 60000, true).ConfigureAwait(false);
                 }
 
+                _config.AppendSessionLog("SALVAMENTO DE EMERGÊNCIA", "Upload forçado para o Google Drive");
+
                 Step(3, 4, "Forçando upload para o Drive e criando backup de emergência");
                 ProcessRunResult syncRes = await RunRcloneAsync(string.Format("sync \"{0}\" \"{1}/dados_mine\" -v", _config.DadosMineDir, cloudBase), 600000, true).ConfigureAwait(false);
                 if (!syncRes.Ok)
                 {
+                    _config.AppendSessionLog("ERRO EMERGÊNCIA", "Falha no upload de emergência para o Google Drive");
                     throw new InvalidOperationException("Falha ao enviar dados para o Google Drive.");
                 }
 
@@ -922,6 +930,7 @@ namespace MineSyncApp.Core
                 }
 
                 Log("SERVIDOR REINICIADO! Aguardando o mundo carregar novamente...", "success");
+                _config.AppendSessionLog("SERVIDOR REINICIADO", "Containers Docker recriados");
             }
             finally
             {
@@ -954,6 +963,7 @@ namespace MineSyncApp.Core
                 if (File.Exists(_config.LockFile)) File.Delete(_config.LockFile);
 
                 Log("SERVIDOR FECHADO! (Nenhum dado salvo)", "warn");
+                _config.AppendSessionLog("SERVIDOR FECHADO SEM SALVAR", "Encerramento forçado sem sincronizar");
             }
             finally
             {

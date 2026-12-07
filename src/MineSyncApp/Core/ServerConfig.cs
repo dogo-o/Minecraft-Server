@@ -32,6 +32,22 @@ namespace MineSyncApp.Core
         }
     }
 
+    public class SessionLogEntry
+    {
+        public string Timestamp { get; set; }
+        public string Action { get; set; }
+        public string HostUser { get; set; }
+        public string Details { get; set; }
+
+        public SessionLogEntry()
+        {
+            Timestamp = "";
+            Action = "";
+            HostUser = "";
+            Details = "";
+        }
+    }
+
     public class DockerSettings
     {
         public string Memory { get; set; }
@@ -55,6 +71,8 @@ namespace MineSyncApp.Core
 
     public class ServerConfig
     {
+        public const string DefaultPlayitAddress = "stammer-czech.tun.ply.gg";
+
         public string WorkspaceDir { get; private set; }
 
         public static string AppDataConfigDir
@@ -108,24 +126,24 @@ namespace MineSyncApp.Core
             low.Id = "low";
             low.Name = "PC Fraco (Econômico)";
             low.Recommendation = "PC com 8 GB de RAM • até 2-3 jogadores online";
-            low.Details = "Aloca 2G RAM, usa PAPER (mais leve), View Distance 8 e Simulation 6 para evitar travamentos.";
+            low.Details = "Aloca 2G RAM, usa PAPER (mais leve), View Distance 12 e Simulation 10 para evitar travamentos.";
             low.Memory = "2G";
             low.ServerType = "PAPER";
             low.MaxPlayers = 4;
-            low.ViewDistance = 8;
-            low.SimulationDistance = 6;
+            low.ViewDistance = 12;
+            low.SimulationDistance = 10;
             list.Add(low);
 
             PerformancePreset mid = new PerformancePreset();
             mid.Id = "medium";
             mid.Name = "PC Médio (Equilibrado)";
             mid.Recommendation = "PC com 16 GB de RAM • até 4-8 jogadores online";
-            mid.Details = "Aloca 4G RAM, usa PAPER, View Distance 12 e Simulation 10 para ótimo equilíbrio entre desempenho e alcance visual.";
+            mid.Details = "Aloca 4G RAM, usa PAPER, View Distance 14 e Simulation 12 para ótimo equilíbrio entre desempenho e alcance visual.";
             mid.Memory = "4G";
             mid.ServerType = "PAPER";
             mid.MaxPlayers = 8;
-            mid.ViewDistance = 12;
-            mid.SimulationDistance = 10;
+            mid.ViewDistance = 14;
+            mid.SimulationDistance = 12;
             list.Add(mid);
 
             PerformancePreset high = new PerformancePreset();
@@ -187,7 +205,129 @@ namespace MineSyncApp.Core
         public string DockerComposeFile { get { return Path.Combine(WorkspaceDir, "docker-compose.yml"); } }
         public string EnvFile { get { return Path.Combine(WorkspaceDir, ".env"); } }
         public string ServerPropertiesFile { get { return Path.Combine(DadosMineDir, "server.properties"); } }
+        public string SessionHistoryFile { get { return Path.Combine(DadosMineDir, "minesync_history.log"); } }
         public string LockFile { get { return Path.Combine(WorkspaceDir, "lock.txt"); } }
+
+        public void AppendSessionLog(string action, string details)
+        {
+            try
+            {
+                Directory.CreateDirectory(DadosMineDir);
+                string line = string.Format(
+                    "[{0}] {1} | PC: {2} ({3}){4}{5}",
+                    DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss"),
+                    action ?? "EVENTO",
+                    Environment.MachineName,
+                    Environment.UserName,
+                    string.IsNullOrWhiteSpace(details) ? "" : (" | " + details),
+                    Environment.NewLine
+                );
+                using (FileStream fs = new FileStream(SessionHistoryFile, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                using (StreamWriter sw = new StreamWriter(fs, new UTF8Encoding(false)))
+                {
+                    sw.Write(line);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        public string ReadSessionLog(int maxLines)
+        {
+            try
+            {
+                if (!File.Exists(SessionHistoryFile))
+                {
+                    return "Nenhum registro de abertura ou fechamento do servidor ainda.";
+                }
+                string[] lines = ReadAllLinesShared(SessionHistoryFile);
+                List<string> nonEmpty = new List<string>();
+                foreach (string line in lines)
+                {
+                    if (!string.IsNullOrWhiteSpace(line))
+                    {
+                        nonEmpty.Add(line);
+                    }
+                }
+                if (nonEmpty.Count == 0)
+                {
+                    return "Nenhum registro de abertura ou fechamento do servidor ainda.";
+                }
+                int start = Math.Max(0, nonEmpty.Count - maxLines);
+                List<string> slice = nonEmpty.GetRange(start, nonEmpty.Count - start);
+                return string.Join(Environment.NewLine, slice.ToArray());
+            }
+            catch (Exception ex)
+            {
+                return "Erro ao ler histórico de sessões: " + ex.Message;
+            }
+        }
+
+        public List<SessionLogEntry> ReadSessionEntries()
+        {
+            List<SessionLogEntry> entries = new List<SessionLogEntry>();
+            try
+            {
+                if (!File.Exists(SessionHistoryFile))
+                {
+                    return entries;
+                }
+                string[] lines = ReadAllLinesShared(SessionHistoryFile);
+                foreach (string rawLine in lines)
+                {
+                    string line = (rawLine ?? "").Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+
+                    SessionLogEntry entry = new SessionLogEntry();
+                    if (line.StartsWith("["))
+                    {
+                        int closeBracket = line.IndexOf(']');
+                        if (closeBracket > 1)
+                        {
+                            entry.Timestamp = line.Substring(1, closeBracket - 1).Trim();
+                            line = line.Substring(closeBracket + 1).Trim();
+                        }
+                    }
+
+                    string[] parts = line.Split(new char[] { '|' });
+                    if (parts.Length >= 1) entry.Action = parts[0].Trim();
+                    if (parts.Length >= 2)
+                    {
+                        string hostPart = parts[1].Trim();
+                        if (hostPart.StartsWith("PC:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            hostPart = hostPart.Substring(3).Trim();
+                        }
+                        entry.HostUser = hostPart;
+                    }
+                    if (parts.Length >= 3)
+                    {
+                        entry.Details = string.Join(" | ", parts, 2, parts.Length - 2).Trim();
+                    }
+                    entries.Add(entry);
+                }
+                entries.Reverse();
+            }
+            catch
+            {
+            }
+            return entries;
+        }
+
+        public void ClearSessionLog()
+        {
+            try
+            {
+                if (File.Exists(SessionHistoryFile))
+                {
+                    File.WriteAllText(SessionHistoryFile, "", new UTF8Encoding(false));
+                }
+            }
+            catch
+            {
+            }
+        }
 
         public ServerConfig()
         {
