@@ -46,6 +46,9 @@ namespace MineSyncApp.UI
         private DockerStatusInfo _lastDocker = new DockerStatusInfo();
         private CloudStatusInfo _lastCloud = new CloudStatusInfo();
         private List<PlayerInfo> _cachedPlayers = new List<PlayerInfo>();
+        private List<SessionLogEntry> _cachedHistoryEntries = new List<SessionLogEntry>();
+        private bool _isLoadingConfigFields;
+        private bool _isRefreshingHistory;
 
         // System Tray
         private NotifyIcon _trayIcon;
@@ -149,6 +152,10 @@ namespace MineSyncApp.UI
         private ComboBox _cbWhitelist;
         private ComboBox _cbHardcore;
         private NumericUpDown _numRconPort;
+        private ComboBox _cbTntDupe;
+        private ComboBox _cbBedrockBreak;
+        private Button _btnResetCfg;
+        private Button _btnSaveCfg;
 
         public MainForm()
         {
@@ -680,7 +687,7 @@ namespace MineSyncApp.UI
             if (key == "console") { var _t = RefreshLogsTabAsync(); }
             if (key == "players") { var _t = RefreshPlayersTabAsync(); }
             if (key == "backups") { var _t = RefreshBackupsTabAsync(); }
-            if (key == "history") { RefreshHistoryTab(); }
+            if (key == "history") { var _t = RefreshHistoryTabAsync(true); }
             if (key == "config") { LoadConfigFields(); }
         }
 
@@ -762,7 +769,7 @@ namespace MineSyncApp.UI
             _btnStop.Dock = DockStyle.Fill;
             _btnStop.Margin = new Padding(4, 0, 0, 0);
             _btnStop.Enabled = false;
-            SetTip(_btnStop, "Salva o mundo, desliga o Docker, envia o mapa ao Google Drive, gera backup .zip e libera a trava para outros amigos hospedarem.");
+            SetTip(_btnStop, "Salva o mundo, desliga os containers, envia o mapa ao Google Drive, gera backup .zip, libera a trava e fecha o Docker Desktop.");
             _btnStop.Click += async delegate { await RunStopAndSaveWorkflowAsync(); };
 
             primaryRow.Controls.Add(_btnStart, 0, 0);
@@ -799,7 +806,7 @@ namespace MineSyncApp.UI
             _btnKill.Dock = DockStyle.Fill;
             _btnKill.Margin = new Padding(4, 0, 0, 0);
             _btnKill.Enabled = false;
-            SetTip(_btnKill, "PERIGO: derruba o servidor imediatamente sem enviar nada para o Google Drive (descarta o progresso desta sessão) e remove a trava lock.txt.");
+            SetTip(_btnKill, "PERIGO: derruba o servidor imediatamente sem enviar nada para o Google Drive (descarta o progresso desta sessão), remove a trava lock.txt e fecha o Docker Desktop.");
             _btnKill.Click += async delegate
             {
                 DialogResult res = MessageBox.Show(
@@ -987,7 +994,7 @@ namespace MineSyncApp.UI
                 }
             );
 
-            logLayout.Controls.Add(Theme.CreateCardHeader("Terminal Ao Vivo & Comandos", "Logs em tempo real e envio de comandos (/op, /tp e /gamemode exigem senha)", logHeaderBtns), 0, 0);
+            logLayout.Controls.Add(Theme.CreateCardHeader("Terminal Ao Vivo & Comandos", "Logs em tempo real e envio de comandos (/op, /tp, /gamemode e /time exigem senha)", logHeaderBtns), 0, 0);
             logLayout.Controls.Add(_rtbDashLog, 0, 1);
             logLayout.Controls.Add(dashCmdBar, 0, 2);
             logCard.Controls.Add(logLayout);
@@ -1524,18 +1531,18 @@ namespace MineSyncApp.UI
             btnClearHistory.Size = new Size(128, 32);
             btnClearHistory.Font = Theme.FontSmall;
             btnClearHistory.Margin = new Padding(0);
-            btnClearHistory.Click += delegate
+            btnClearHistory.Click += async delegate
             {
                 DialogResult res = MessageBox.Show(
-                    "Deseja apagar todos os registros de abertura e fechamento do histórico?",
-                    "Limpar Histórico",
+                    "Deseja apagar todos os registros do histórico global no Google Drive (todos os usuários)?",
+                    "Limpar Histórico Global",
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Warning
                 );
                 if (res == DialogResult.Yes)
                 {
-                    _config.ClearSessionLog();
-                    RefreshHistoryTab();
+                    await _engine.ClearCloudSessionHistoryAsync();
+                    await RefreshHistoryTabAsync(true);
                 }
             };
 
@@ -1558,24 +1565,26 @@ namespace MineSyncApp.UI
                 "Servidor Aberto",
                 "Fechado e Salvo",
                 "Reiniciado",
-                "Emergência / Sem Salvar / Erros"
+                "Emergência / Sem Salvar / Erros",
+                "Alterações de Config / Mundo",
+                "Comandos Protegidos (/op, /tp, /gm, /time)"
             });
             _cbHistoryFilter.SelectedIndex = 0;
-            _cbHistoryFilter.Width = 230;
+            _cbHistoryFilter.Width = 285;
             _cbHistoryFilter.Margin = new Padding(0, 4, 8, 0);
-            _cbHistoryFilter.SelectedIndexChanged += delegate { RefreshHistoryTab(); };
+            _cbHistoryFilter.SelectedIndexChanged += delegate { RenderHistoryGrid(); };
 
             _txtHistorySearch = Theme.CreateTextBox(false);
             _txtHistorySearch.Width = 240;
             _txtHistorySearch.Margin = new Padding(0, 4, 8, 0);
             Theme.SetPlaceholder(_txtHistorySearch, "Filtrar por data, PC ou usuário...");
-            _txtHistorySearch.TextChanged += delegate { RefreshHistoryTab(); };
+            _txtHistorySearch.TextChanged += delegate { RenderHistoryGrid(); };
 
-            Button btnRefreshHist = Theme.CreateButton("Atualizar", Theme.BgElevated, Theme.TextPrimary);
-            btnRefreshHist.Size = new Size(105, 30);
+            Button btnRefreshHist = Theme.CreateButton("Atualizar Drive", Theme.BgElevated, Theme.TextPrimary);
+            btnRefreshHist.Size = new Size(118, 30);
             btnRefreshHist.Font = Theme.FontSmall;
             btnRefreshHist.Margin = new Padding(0, 2, 0, 0);
-            btnRefreshHist.Click += delegate { RefreshHistoryTab(); };
+            btnRefreshHist.Click += async delegate { await RefreshHistoryTabAsync(true); };
 
             filterRow.Controls.Add(_cbHistoryFilter);
             filterRow.Controls.Add(_txtHistorySearch);
@@ -1594,7 +1603,7 @@ namespace MineSyncApp.UI
             _gridHistory.Columns[2].FillWeight = 22f;
             _gridHistory.Columns[3].FillWeight = 32f;
 
-            layout.Controls.Add(Theme.CreateCardHeader("Histórico de Sessões do Servidor", "Registro automático de abertura, salvamento, reinício e encerramento (salvo em dados_mine/minesync_history.log)", headerBtns), 0, 0);
+            layout.Controls.Add(Theme.CreateCardHeader("Histórico Global de Sessões (Google Drive)", "Registro compartilhado de todos os PCs em MinecraftSync/minesync_history.log", headerBtns), 0, 0);
             layout.Controls.Add(_lblHistorySummary, 0, 1);
             layout.Controls.Add(filterRow, 0, 2);
             layout.Controls.Add(_gridHistory, 0, 3);
@@ -1602,10 +1611,39 @@ namespace MineSyncApp.UI
             return card;
         }
 
-        private void RefreshHistoryTab()
+        private async Task RefreshHistoryTabAsync(bool syncFromCloud)
         {
             if (_gridHistory == null) return;
-            List<SessionLogEntry> all = _config.ReadSessionEntries();
+            if (syncFromCloud)
+            {
+                if (_isRefreshingHistory) return;
+                _isRefreshingHistory = true;
+                try
+                {
+                    _lblHistorySummary.Text = "Sincronizando histórico global do Google Drive...";
+                    string raw = await _engine.FetchCloudSessionHistoryTextAsync();
+                    _cachedHistoryEntries = ServerConfig.ParseSessionEntries(raw);
+                }
+                catch
+                {
+                    _cachedHistoryEntries = _config.ReadSessionEntries();
+                }
+                finally
+                {
+                    _isRefreshingHistory = false;
+                }
+            }
+            else
+            {
+                _cachedHistoryEntries = _config.ReadSessionEntries();
+            }
+            RenderHistoryGrid();
+        }
+
+        private void RenderHistoryGrid()
+        {
+            if (_gridHistory == null) return;
+            List<SessionLogEntry> all = _cachedHistoryEntries ?? new List<SessionLogEntry>();
 
             string lastOpen = "—";
             string lastSaved = "—";
@@ -1637,6 +1675,8 @@ namespace MineSyncApp.UI
                 if (mode == 2 && !actUpper.Contains("FECHADO E SALVO")) continue;
                 if (mode == 3 && !actUpper.Contains("REINICIADO")) continue;
                 if (mode == 4 && !(actUpper.Contains("EMERGÊNCIA") || actUpper.Contains("SEM SALVAR") || actUpper.Contains("ERRO"))) continue;
+                if (mode == 5 && !actUpper.Contains("CONFIGURAÇÃO")) continue;
+                if (mode == 6 && !actUpper.Contains("COMANDO")) continue;
 
                 if (!string.IsNullOrEmpty(search))
                 {
@@ -1662,7 +1702,15 @@ namespace MineSyncApp.UI
                 {
                     actionCell.Style.ForeColor = Color.FromArgb(251, 191, 36);
                 }
-                else if (actUpper.Contains("SEM SALVAR") || actUpper.Contains("ERRO"))
+                else if (actUpper.Contains("CONFIGURAÇÃO"))
+                {
+                    actionCell.Style.ForeColor = Color.FromArgb(192, 132, 252);
+                }
+                else if (actUpper.Contains("COMANDO PROTEGIDO"))
+                {
+                    actionCell.Style.ForeColor = Color.FromArgb(250, 204, 21);
+                }
+                else if (actUpper.Contains("SEM SALVAR") || actUpper.Contains("ERRO") || actUpper.Contains("BLOQUEADO"))
                 {
                     actionCell.Style.ForeColor = Color.FromArgb(251, 113, 133);
                 }
@@ -1688,18 +1736,18 @@ namespace MineSyncApp.UI
             cfgHeaderBtns.WrapContents = false;
             cfgHeaderBtns.Margin = new Padding(0);
 
-            Button btnResetCfg = Theme.CreateButton("Restaurar Padrão", Theme.BgElevated, Color.FromArgb(251, 191, 36));
-            btnResetCfg.Size = new Size(148, 34);
-            btnResetCfg.Margin = new Padding(0, 0, 8, 0);
-            btnResetCfg.Click += delegate { ResetConfigToDefaults(); };
+            _btnResetCfg = Theme.CreateButton("Restaurar Padrão", Theme.BgElevated, Color.FromArgb(251, 191, 36));
+            _btnResetCfg.Size = new Size(148, 34);
+            _btnResetCfg.Margin = new Padding(0, 0, 8, 0);
+            _btnResetCfg.Click += async delegate { await ResetConfigToDefaultsAsync(); };
 
-            Button btnSaveCfg = Theme.CreateButton("Salvar Configurações", Theme.EmeraldDark, Color.White);
-            btnSaveCfg.Size = new Size(175, 34);
-            btnSaveCfg.Margin = new Padding(0);
-            btnSaveCfg.Click += delegate { SaveConfigFields(); };
+            _btnSaveCfg = Theme.CreateButton("Salvar Configurações", Theme.EmeraldDark, Color.White);
+            _btnSaveCfg.Size = new Size(175, 34);
+            _btnSaveCfg.Margin = new Padding(0);
+            _btnSaveCfg.Click += async delegate { await SaveConfigFieldsAsync(); };
 
-            cfgHeaderBtns.Controls.Add(btnResetCfg);
-            cfgHeaderBtns.Controls.Add(btnSaveCfg);
+            cfgHeaderBtns.Controls.Add(_btnResetCfg);
+            cfgHeaderBtns.Controls.Add(_btnSaveCfg);
 
             Panel scrollHost = new Panel();
             scrollHost.Dock = DockStyle.Fill;
@@ -1845,6 +1893,23 @@ namespace MineSyncApp.UI
             _cbMemory.Items.AddRange(new object[] { "2G", "4G", "6G", "8G", "10G", "12G", "16G" });
             _cbServerType = Theme.CreateComboBox();
             _cbServerType.Items.AddRange(new object[] { "VANILLA", "PAPER", "FABRIC", "FORGE" });
+            _cbServerType.SelectedIndexChanged += delegate
+            {
+                if (_isLoadingConfigFields) return;
+                string selected = Convert.ToString(_cbServerType.SelectedItem);
+                string blockMsg = _config.ValidateServerTypeChange(selected);
+                if (!string.IsNullOrEmpty(blockMsg))
+                {
+                    MessageBox.Show(blockMsg, "Tipo de Servidor Travado", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    string locked = _config.DetectLockedWorldServerType();
+                    if (!string.IsNullOrEmpty(locked))
+                    {
+                        _isLoadingConfigFields = true;
+                        try { SelectOrAddCombo(_cbServerType, locked); }
+                        finally { _isLoadingConfigFields = false; }
+                    }
+                }
+            };
             AddTwoFields(formGrid, "Memória RAM:", _cbMemory, "Tipo de Servidor:", _cbServerType, ref row);
 
             _txtServerVersion = Theme.CreateTextBox(false);
@@ -1881,6 +1946,14 @@ namespace MineSyncApp.UI
             _cbHardcore.Items.AddRange(new object[] { "false", "true" });
             _numRconPort = CreateNumeric(1024, 65535, 25575);
             AddTwoFields(formGrid, "Modo Hardcore:", _cbHardcore, "Porta RCON:", _numRconPort, ref row);
+
+            AddSectionRow(formGrid, "Mecânicas Técnicas do Paper (dados_mine/config/paper-global.yml)", ref row);
+
+            _cbTntDupe = Theme.CreateComboBox();
+            _cbTntDupe.Items.AddRange(new object[] { "Desativado", "Ativado" });
+            _cbBedrockBreak = Theme.CreateComboBox();
+            _cbBedrockBreak.Items.AddRange(new object[] { "Desativado", "Ativado" });
+            AddTwoFields(formGrid, "Dupe de TNT / Trilhos:", _cbTntDupe, "Quebrar Bedrock (Pistão):", _cbBedrockBreak, ref row);
 
             scrollHost.Controls.Add(formGrid);
             outer.Controls.Add(Theme.CreateCardHeader("Configurações do Servidor", "Edite pasta do servidor, presets de desempenho, Docker e server.properties", cfgHeaderBtns), 0, 0);
@@ -2185,9 +2258,9 @@ namespace MineSyncApp.UI
                 {
                     await RefreshLogsTabAsync();
                 }
-                if (_activeTab == "history")
+                if (_activeTab == "history" && includeCloud)
                 {
-                    RefreshHistoryTab();
+                    await RefreshHistoryTabAsync(true);
                 }
             }
             catch
@@ -2327,6 +2400,11 @@ namespace MineSyncApp.UI
             return lower;
         }
 
+        private static bool IsProtectedVerb(string verb)
+        {
+            return verb == "op" || verb == "tp" || verb == "teleport" || verb == "gamemode" || verb == "time";
+        }
+
         private static bool IsProtectedCommand(string normalizedCmd)
         {
             if (string.IsNullOrWhiteSpace(normalizedCmd)) return false;
@@ -2334,7 +2412,7 @@ namespace MineSyncApp.UI
             if (parts.Length == 0) return false;
 
             string verb = StripCommandNamespace(parts[0]);
-            if (verb == "op" || verb == "tp" || verb == "teleport" || verb == "gamemode")
+            if (IsProtectedVerb(verb))
             {
                 return true;
             }
@@ -2346,7 +2424,7 @@ namespace MineSyncApp.UI
                     if (string.Equals(parts[i], "run", StringComparison.OrdinalIgnoreCase))
                     {
                         string subVerb = StripCommandNamespace(parts[i + 1]);
-                        if (subVerb == "op" || subVerb == "tp" || subVerb == "teleport" || subVerb == "gamemode")
+                        if (IsProtectedVerb(subVerb))
                         {
                             return true;
                         }
@@ -2406,11 +2484,13 @@ namespace MineSyncApp.UI
             }
             if (string.IsNullOrEmpty(normalized)) return;
 
-            if (IsProtectedCommand(normalized))
+            bool isProtected = IsProtectedCommand(normalized);
+            if (isProtected)
             {
                 if (!VerifyProtectedCommandPassword("/" + normalized))
                 {
                     AppendDashLog(string.Format("> /{0} [BLOQUEADO] Senha incorreta ou cancelada.", normalized), "warn");
+                    var _logBlk = _engine.AppendCloudSessionLogAsync("COMANDO BLOQUEADO", "/" + normalized + " (senha incorreta/cancelada)");
                     return;
                 }
             }
@@ -2424,6 +2504,10 @@ namespace MineSyncApp.UI
                     if (offlineResult != null)
                     {
                         AppendDashLog(string.Format("> /{0} => {1}", normalized, offlineResult), "success");
+                        if (isProtected)
+                        {
+                            var _logOff = _engine.AppendCloudSessionLogAsync("COMANDO PROTEGIDO", "/" + normalized + " (offline)");
+                        }
                         return;
                     }
                     throw new InvalidOperationException("O servidor Minecraft está offline. Ligue o servidor para enviar comandos ao vivo (comandos offline suportados: /op, /deop, /whitelist add, /whitelist remove).");
@@ -2432,6 +2516,10 @@ namespace MineSyncApp.UI
                 string res = await RconClient.SendCommandAsync(_config, normalized, 4500);
                 string output = string.IsNullOrWhiteSpace(res) ? "(Comando executado com sucesso)" : res;
                 AppendDashLog(string.Format("> /{0} => {1}", normalized, output), "success");
+                if (isProtected)
+                {
+                    var _logOn = _engine.AppendCloudSessionLogAsync("COMANDO PROTEGIDO", "/" + normalized);
+                }
                 if (_activeTab == "console") await RefreshLogsTabAsync();
             }
             catch (Exception ex)
@@ -2488,7 +2576,11 @@ namespace MineSyncApp.UI
             string raw;
             if (_cbLogSource.SelectedIndex == 2)
             {
-                raw = _config.ReadSessionLog(300);
+                raw = await _engine.FetchCloudSessionHistoryTextAsync();
+                if (string.IsNullOrWhiteSpace(raw))
+                {
+                    raw = "Nenhum registro de abertura ou fechamento do servidor no Google Drive ainda.";
+                }
             }
             else
             {
@@ -2566,20 +2658,26 @@ namespace MineSyncApp.UI
         {
             try
             {
-                if (action == "op" || action == "gamemode")
+                bool isProtectedAction = (action == "op" || action == "gamemode");
+                string protectedDesc = isProtectedAction
+                    ? (action == "op" ? ("/op " + player.Name) : string.Format("/gamemode {0} {1}", val, player.Name))
+                    : "";
+                if (isProtectedAction)
                 {
-                    string desc = action == "op"
-                        ? ("/op " + player.Name)
-                        : string.Format("/gamemode {0} {1}", val, player.Name);
-                    if (!VerifyProtectedCommandPassword(desc))
+                    if (!VerifyProtectedCommandPassword(protectedDesc))
                     {
-                        AppendDashLog(string.Format("Ação \"{0}\" bloqueada: senha não confirmada.", desc), "warn");
+                        AppendDashLog(string.Format("Ação \"{0}\" bloqueada: senha não confirmada.", protectedDesc), "warn");
+                        var _logBlk = _engine.AppendCloudSessionLogAsync("COMANDO BLOQUEADO", protectedDesc + " (aba Jogadores - senha cancelada)");
                         return;
                     }
                 }
                 bool serverRunning = _lastDocker.McRunning;
                 string msg = await _playerBackupService.PerformPlayerActionAsync(action, player, val, serverRunning);
                 AppendDashLog(msg, "success");
+                if (isProtectedAction)
+                {
+                    var _logOk = _engine.AppendCloudSessionLogAsync("COMANDO PROTEGIDO", protectedDesc + " (aba Jogadores)");
+                }
                 MessageBox.Show(msg, "MineSync Pro", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 await RefreshPlayersTabAsync();
             }
@@ -2722,13 +2820,18 @@ namespace MineSyncApp.UI
 
         private void LoadConfigFields()
         {
+            _isLoadingConfigFields = true;
             try
             {
                 _txtWorkspacePath.Text = _config.WorkspaceDir;
                 SyncBackupControlsFromConfig();
                 DockerSettings docker = _config.ReadDockerConfig();
                 SelectOrAddCombo(_cbMemory, docker.Memory);
-                SelectOrAddCombo(_cbServerType, docker.Type);
+                string lockedType = _config.DetectLockedWorldServerType();
+                string effectiveType = (lockedType == "PAPER" || lockedType == "FABRIC" || lockedType == "FORGE")
+                    ? lockedType
+                    : docker.Type;
+                SelectOrAddCombo(_cbServerType, effectiveType);
                 _txtServerVersion.Text = docker.Version;
                 SelectOrAddCombo(_cbOnlineMode, docker.OnlineMode.ToUpperInvariant());
 
@@ -2744,64 +2847,127 @@ namespace MineSyncApp.UI
                 SelectOrAddCombo(_cbWhitelist, GetProp(props, "white-list", "false"));
                 SelectOrAddCombo(_cbHardcore, GetProp(props, "hardcore", "false"));
                 SetNumeric(_numRconPort, GetProp(props, "rcon.port", "25575"));
+
+                PaperExploitSettings paper = _config.ReadPaperExploitSettings();
+                SelectOrAddCombo(_cbTntDupe, paper.AllowTntDupe ? "Ativado" : "Desativado");
+                SelectOrAddCombo(_cbBedrockBreak, paper.AllowBedrockBreak ? "Ativado" : "Desativado");
             }
             catch (Exception ex)
             {
                 AppendDashLog("Aviso ao ler configurações: " + ex.Message, "warn");
+            }
+            finally
+            {
+                _isLoadingConfigFields = false;
             }
         }
 
         private void ApplyPresetToConfigFields(PerformancePreset preset)
         {
             if (preset == null) return;
-            SelectOrAddCombo(_cbMemory, preset.Memory);
-            SelectOrAddCombo(_cbServerType, preset.ServerType);
-            _numMaxPlayers.Value = Math.Max(_numMaxPlayers.Minimum, Math.Min(_numMaxPlayers.Maximum, preset.MaxPlayers));
-            _numViewDist.Value = Math.Max(_numViewDist.Minimum, Math.Min(_numViewDist.Maximum, preset.ViewDistance));
-            _numSimDist.Value = Math.Max(_numSimDist.Minimum, Math.Min(_numSimDist.Maximum, preset.SimulationDistance));
+            _isLoadingConfigFields = true;
+            string effectiveType = preset.ServerType;
+            try
+            {
+                SelectOrAddCombo(_cbMemory, preset.Memory);
+                if (!string.IsNullOrEmpty(_config.ValidateServerTypeChange(preset.ServerType)))
+                {
+                    effectiveType = _config.DetectLockedWorldServerType();
+                }
+                SelectOrAddCombo(_cbServerType, effectiveType);
+                _numMaxPlayers.Value = Math.Max(_numMaxPlayers.Minimum, Math.Min(_numMaxPlayers.Maximum, preset.MaxPlayers));
+                _numViewDist.Value = Math.Max(_numViewDist.Minimum, Math.Min(_numViewDist.Maximum, preset.ViewDistance));
+                _numSimDist.Value = Math.Max(_numSimDist.Minimum, Math.Min(_numSimDist.Maximum, preset.SimulationDistance));
+            }
+            finally
+            {
+                _isLoadingConfigFields = false;
+            }
 
-            AppendDashLog(string.Format("Preset '{0}' preenchido ({1} RAM, {2}, View {3}, Sim {4}). Clique em 'Salvar Configurações' para aplicar.", preset.Name, preset.Memory, preset.ServerType, preset.ViewDistance, preset.SimulationDistance), "info");
+            AppendDashLog(string.Format("Preset '{0}' preenchido ({1} RAM, {2}, View {3}, Sim {4}). Clique em 'Salvar Configurações' para aplicar.", preset.Name, preset.Memory, effectiveType, preset.ViewDistance, preset.SimulationDistance), "info");
             MessageBox.Show(
-                string.Format("Preset \"{0}\" preenchido!\n\n{1}\n• Memória RAM: {2}\n• Tipo: {3}\n• Máx. Jogadores: {4}\n• View Distance: {5}\n• Simulation Distance: {6}\n\nClique em \"Salvar Configurações\" no topo para gravar.", preset.Name, preset.Recommendation, preset.Memory, preset.ServerType, preset.MaxPlayers, preset.ViewDistance, preset.SimulationDistance),
+                string.Format("Preset \"{0}\" preenchido!\n\n{1}\n• Memória RAM: {2}\n• Tipo: {3}\n• Máx. Jogadores: {4}\n• View Distance: {5}\n• Simulation Distance: {6}\n\nClique em \"Salvar Configurações\" no topo para gravar.", preset.Name, preset.Recommendation, preset.Memory, effectiveType, preset.MaxPlayers, preset.ViewDistance, preset.SimulationDistance),
                 "Preset Aplicado",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information
             );
         }
 
-        private void ResetConfigToDefaults()
+        private async Task ResetConfigToDefaultsAsync()
         {
             DialogResult res = MessageBox.Show(
-                "Deseja restaurar os Recursos Docker & Playit (4G RAM, VANILLA, latest, Online Mode TRUE) e todas as Propriedades do Mundo (MOTD, dificuldade, modo de jogo, distâncias, etc.) para o padrão?\n\nSua chave secreta do Playit.gg, sua pasta de backups e a senha RCON serão preservadas.",
+                "Deseja restaurar os Recursos Docker (4G RAM, latest, Online Mode TRUE), Mecânicas do Paper (Desativado) e todas as Propriedades do Mundo para o padrão?\n\nO tipo do mapa (se já estiver em Paper/Fabric/Forge), sua pasta de backups e a senha RCON serão preservados.",
                 "Restaurar Padrão",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question
             );
             if (res != DialogResult.Yes) return;
 
+            _btnResetCfg.Enabled = false;
+            _btnSaveCfg.Enabled = false;
+            _btnResetCfg.Text = "Restaurando...";
             try
             {
                 _config.ResetToDefaults();
                 LoadConfigFields();
-                AppendDashLog("Configurações de Docker e propriedades do mundo restauradas para o padrão.", "warn");
-                MessageBox.Show("Configurações restauradas para o padrão! Reinicie o servidor para aplicar.", "MineSync Pro", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                AppendDashLog("Configurações de Docker, mundo e Paper restauradas para o padrão.", "warn");
+                bool syncedCloud = await _engine.SyncConfigFilesToCloudAsync();
+                await _engine.AppendCloudSessionLogAsync("CONFIGURAÇÃO RESTAURADA", "Docker, server.properties e Paper restaurados para o padrão");
+                string msg = syncedCloud
+                    ? "Configurações restauradas e sincronizadas no Google Drive! Se o servidor estiver ligado, reinicie para aplicar."
+                    : "Configurações restauradas localmente (não foi possível enviar ao Google Drive agora).";
+                MessageBox.Show(msg, "MineSync Pro", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
             {
                 MessageBox.Show("Erro ao restaurar configurações padrão: " + ex.Message, "Erro", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+            finally
+            {
+                _btnResetCfg.Text = "Restaurar Padrão";
+                _btnResetCfg.Enabled = true;
+                _btnSaveCfg.Enabled = true;
+            }
         }
 
-        private void SaveConfigFields()
+        private async Task SaveConfigFieldsAsync()
         {
+            _btnSaveCfg.Enabled = false;
+            _btnResetCfg.Enabled = false;
+            _btnSaveCfg.Text = "Salvando...";
             try
             {
+                string selectedType = Convert.ToString(_cbServerType.SelectedItem);
+                string blockMsg = _config.ValidateServerTypeChange(selectedType);
+                if (!string.IsNullOrEmpty(blockMsg))
+                {
+                    MessageBox.Show(blockMsg, "Tipo de Servidor Travado", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    LoadConfigFields();
+                    return;
+                }
+
+                string detectedWorldType = _config.DetectLockedWorldServerType();
+                if (detectedWorldType == "VANILLA" && !string.Equals(selectedType, "VANILLA", StringComparison.OrdinalIgnoreCase))
+                {
+                    DialogResult confirm = MessageBox.Show(
+                        string.Format("Atenção: você está mudando um mundo VANILLA para {0}.\n\nDepois que o servidor iniciar em {0}, o mapa será convertido e NÃO será mais possível voltar para Vanilla ou trocar para outro loader.\n\nDeseja continuar?", selectedType),
+                        "Conversão de Tipo de Servidor",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Warning
+                    );
+                    if (confirm != DialogResult.Yes) return;
+                }
+
+                DockerSettings prevDocker = _config.ReadDockerConfig();
+                Dictionary<string, string> prevProps = _config.ReadServerProperties();
+                PaperExploitSettings prevPaper = _config.ReadPaperExploitSettings();
+
                 _config.SetBackupPreferences(_txtBackupsDirConfig.Text, _chkLocalBackupConfig.Checked);
                 SyncBackupControlsFromConfig();
 
                 DockerSettings docker = new DockerSettings();
                 docker.Memory = Convert.ToString(_cbMemory.SelectedItem);
-                docker.Type = Convert.ToString(_cbServerType.SelectedItem);
+                docker.Type = selectedType;
                 docker.Version = string.IsNullOrWhiteSpace(_txtServerVersion.Text) ? "latest" : _txtServerVersion.Text.Trim();
                 docker.OnlineMode = Convert.ToString(_cbOnlineMode.SelectedItem);
                 _config.WriteDockerConfig(docker);
@@ -2820,11 +2986,46 @@ namespace MineSyncApp.UI
                 props["rcon.port"] = _numRconPort.Value.ToString();
                 _config.WriteServerProperties(props);
 
-                MessageBox.Show("Configurações salvas! Reinicie o servidor para aplicar as mudanças.", "MineSync Pro", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                bool allowTntDupe = string.Equals(Convert.ToString(_cbTntDupe.SelectedItem), "Ativado", StringComparison.OrdinalIgnoreCase);
+                bool allowBedrockBreak = string.Equals(Convert.ToString(_cbBedrockBreak.SelectedItem), "Ativado", StringComparison.OrdinalIgnoreCase);
+                _config.WritePaperExploitSettings(allowTntDupe, allowBedrockBreak);
+
+                List<string> changes = new List<string>();
+                if (!string.Equals(prevDocker.Memory, docker.Memory, StringComparison.OrdinalIgnoreCase)) changes.Add("RAM: " + prevDocker.Memory + " -> " + docker.Memory);
+                if (!string.Equals(prevDocker.Type, docker.Type, StringComparison.OrdinalIgnoreCase)) changes.Add("Tipo: " + prevDocker.Type + " -> " + docker.Type);
+                if (!string.Equals(prevDocker.Version, docker.Version, StringComparison.OrdinalIgnoreCase)) changes.Add("Versão: " + prevDocker.Version + " -> " + docker.Version);
+                if (!string.Equals(prevDocker.OnlineMode, docker.OnlineMode, StringComparison.OrdinalIgnoreCase)) changes.Add("OnlineMode: " + prevDocker.OnlineMode + " -> " + docker.OnlineMode);
+                foreach (KeyValuePair<string, string> kv in props)
+                {
+                    string oldVal = GetProp(prevProps, kv.Key, "");
+                    if (!string.Equals(oldVal, kv.Value ?? "", StringComparison.Ordinal))
+                    {
+                        changes.Add(kv.Key + ": " + (string.IsNullOrEmpty(oldVal) ? "(vazio)" : oldVal) + " -> " + (kv.Value ?? ""));
+                    }
+                }
+                if (prevPaper.AllowTntDupe != allowTntDupe) changes.Add("dupe-tnt: " + (prevPaper.AllowTntDupe ? "Ativado" : "Desativado") + " -> " + (allowTntDupe ? "Ativado" : "Desativado"));
+                if (prevPaper.AllowBedrockBreak != allowBedrockBreak) changes.Add("quebrar-bedrock: " + (prevPaper.AllowBedrockBreak ? "Ativado" : "Desativado") + " -> " + (allowBedrockBreak ? "Ativado" : "Desativado"));
+
+                bool syncedCloud = await _engine.SyncConfigFilesToCloudAsync();
+                if (changes.Count > 0)
+                {
+                    await _engine.AppendCloudSessionLogAsync("CONFIGURAÇÃO ALTERADA", string.Join(", ", changes.ToArray()));
+                }
+
+                string msg = syncedCloud
+                    ? "Configurações salvas e sincronizadas no Google Drive! Se o servidor estiver ligado, reinicie para aplicar."
+                    : "Configurações salvas localmente (Google Drive indisponível agora — reconecte antes de iniciar para não sobrescrever).";
+                MessageBox.Show(msg, "MineSync Pro", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
             {
                 MessageBox.Show("Erro ao salvar configurações: " + ex.Message, "Erro", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                _btnSaveCfg.Text = "Salvar Configurações";
+                _btnSaveCfg.Enabled = true;
+                _btnResetCfg.Enabled = true;
             }
         }
 

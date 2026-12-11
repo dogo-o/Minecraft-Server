@@ -716,6 +716,15 @@ namespace MineSyncApp.Core
                 }
 
                 Step(6, 6, "Subindo containers Docker (Minecraft + Playit)");
+                DockerSettings activeDockerCfg = _config.ReadDockerConfig();
+                string typeBlockReason = _config.ValidateServerTypeChange(activeDockerCfg.Type);
+                if (!string.IsNullOrEmpty(typeBlockReason))
+                {
+                    await RunRcloneAsync(string.Format("delete \"{0}/lock.txt\"", cloudBase), 15000, false).ConfigureAwait(false);
+                    if (File.Exists(_config.LockFile)) File.Delete(_config.LockFile);
+                    throw new InvalidOperationException(typeBlockReason);
+                }
+
                 ProcessRunResult upRes = await RunProcessAsync("docker", "compose up -d", 120000, true).ConfigureAwait(false);
                 if (!upRes.Ok)
                 {
@@ -723,7 +732,7 @@ namespace MineSyncApp.Core
                 }
 
                 Log("CONTAINERS INICIADOS! Aguardando o servidor ficar pronto para jogar...", "success");
-                _config.AppendSessionLog("SERVIDOR ABERTO", keepLocal ? "Mapa local mantido" : "Sincronizado do Google Drive");
+                await AppendCloudSessionLogAsync("SERVIDOR ABERTO", keepLocal ? "Mapa local mantido" : "Sincronizado do Google Drive").ConfigureAwait(false);
             }
             finally
             {
@@ -741,14 +750,14 @@ namespace MineSyncApp.Core
                 string remote = _config.GetRemoteName();
                 string cloudBase = remote + ":" + CloudFolder;
 
-                Step(1, 6, "Verificando autenticação do Google Drive");
+                Step(1, 7, "Verificando autenticação do Google Drive");
                 ProcessRunResult aboutRes = await RunRcloneAsync(string.Format("about {0}: --json", remote), 15000, false).ConfigureAwait(false);
                 if (!aboutRes.Ok)
                 {
                     throw new InvalidOperationException("Token do Google Drive expirado! O servidor CONTINUA LIGADO para proteger o progresso. Reconecte o Drive e tente parar novamente.");
                 }
 
-                Step(2, 6, "Salvando mundo e encerrando containers");
+                Step(2, 7, "Salvando mundo e encerrando containers");
                 DockerStatusInfo docker = await GetDockerStatusAsync().ConfigureAwait(false);
                 if (docker.McRunning && docker.McReady)
                 {
@@ -765,17 +774,15 @@ namespace MineSyncApp.Core
                 }
                 await RunProcessAsync("docker", "compose down", 60000, true).ConfigureAwait(false);
 
-                _config.AppendSessionLog("SERVIDOR FECHADO E SALVO", "Enviando mapa atualizado para o Google Drive");
-
-                Step(3, 6, "Enviando mapa atualizado para o Google Drive");
+                Step(3, 7, "Enviando mapa atualizado para o Google Drive");
                 ProcessRunResult syncRes = await RunRcloneAsync(string.Format("sync \"{0}\" \"{1}/dados_mine\" -v", _config.DadosMineDir, cloudBase), 600000, true).ConfigureAwait(false);
                 if (!syncRes.Ok)
                 {
-                    _config.AppendSessionLog("ERRO AO SALVAR", "Falha no upload para o Google Drive");
+                    await AppendCloudSessionLogAsync("ERRO AO SALVAR", "Falha no upload para o Google Drive").ConfigureAwait(false);
                     throw new InvalidOperationException("Falha ao enviar o mapa para o Google Drive! Trava mantida por segurança.");
                 }
 
-                Step(4, 6, "Compactando backup histórico (.zip)");
+                Step(4, 7, "Compactando backup histórico (.zip)");
                 bool keepLocalBackup = _config.LocalBackupEnabled;
                 string targetBackupDir = keepLocalBackup
                     ? _config.BackupsDir
@@ -791,7 +798,7 @@ namespace MineSyncApp.Core
 
                 try
                 {
-                    Step(5, 6, "Enviando backup compactado para a nuvem");
+                    Step(5, 7, "Enviando backup compactado para a nuvem");
                     await RunRcloneAsync(string.Format("delete \"{0}/Backups/\" -v", cloudBase), 60000, true).ConfigureAwait(false);
                     await RunRcloneAsync(string.Format("copy \"{0}\" \"{1}/Backups/\" -v", backup.FullPath, cloudBase), 300000, true).ConfigureAwait(false);
                 }
@@ -808,11 +815,15 @@ namespace MineSyncApp.Core
                     }
                 }
 
-                Step(6, 6, "Removendo trava de segurança");
+                Step(6, 7, "Removendo trava de segurança e gravando histórico no Drive");
                 await RunRcloneAsync(string.Format("delete \"{0}/lock.txt\"", cloudBase), 15000, true).ConfigureAwait(false);
                 if (File.Exists(_config.LockFile)) File.Delete(_config.LockFile);
+                await AppendCloudSessionLogAsync("SERVIDOR FECHADO E SALVO", "Mapa e backup enviados ao Google Drive").ConfigureAwait(false);
 
-                Log("SINCRONIZACAO E BACKUP CONCLUIDOS!", "success");
+                Step(7, 7, "Fechando Docker Desktop");
+                await CloseDockerDesktopAsync().ConfigureAwait(false);
+
+                Log("SINCRONIZACAO, BACKUP E FECHAMENTO DO DOCKER CONCLUIDOS!", "success");
             }
             finally
             {
@@ -830,27 +841,25 @@ namespace MineSyncApp.Core
                 string remote = _config.GetRemoteName();
                 string cloudBase = remote + ":" + CloudFolder;
 
-                Step(1, 4, "Verificando autenticação do Google Drive");
+                Step(1, 5, "Verificando autenticação do Google Drive");
                 ProcessRunResult aboutRes = await RunRcloneAsync(string.Format("about {0}: --json", remote), 15000, false).ConfigureAwait(false);
                 if (!aboutRes.Ok)
                 {
                     throw new InvalidOperationException("Token do Google Drive expirado! Reconecte antes de realizar o upload de emergência.");
                 }
 
-                Step(2, 4, "Verificando e derrubando containers ativos");
+                Step(2, 5, "Verificando e derrubando containers ativos");
                 DockerStatusInfo docker = await GetDockerStatusAsync().ConfigureAwait(false);
                 if (docker.DockerRunning && (docker.McRunning || docker.PlayitRunning))
                 {
                     await RunProcessAsync("docker", "compose down", 60000, true).ConfigureAwait(false);
                 }
 
-                _config.AppendSessionLog("SALVAMENTO DE EMERGÊNCIA", "Upload forçado para o Google Drive");
-
-                Step(3, 4, "Forçando upload para o Drive e criando backup de emergência");
+                Step(3, 5, "Forçando upload para o Drive e criando backup de emergência");
                 ProcessRunResult syncRes = await RunRcloneAsync(string.Format("sync \"{0}\" \"{1}/dados_mine\" -v", _config.DadosMineDir, cloudBase), 600000, true).ConfigureAwait(false);
                 if (!syncRes.Ok)
                 {
-                    _config.AppendSessionLog("ERRO EMERGÊNCIA", "Falha no upload de emergência para o Google Drive");
+                    await AppendCloudSessionLogAsync("ERRO EMERGÊNCIA", "Falha no upload de emergência para o Google Drive").ConfigureAwait(false);
                     throw new InvalidOperationException("Falha ao enviar dados para o Google Drive.");
                 }
 
@@ -880,9 +889,13 @@ namespace MineSyncApp.Core
                     }
                 }
 
-                Step(4, 4, "Removendo travas de segurança");
+                Step(4, 5, "Removendo travas de segurança e gravando histórico no Drive");
                 await RunRcloneAsync(string.Format("delete \"{0}/lock.txt\"", cloudBase), 15000, true).ConfigureAwait(false);
                 if (File.Exists(_config.LockFile)) File.Delete(_config.LockFile);
+                await AppendCloudSessionLogAsync("SALVAMENTO DE EMERGÊNCIA", "Upload forçado concluído no Google Drive").ConfigureAwait(false);
+
+                Step(5, 5, "Fechando Docker Desktop");
+                await CloseDockerDesktopAsync().ConfigureAwait(false);
 
                 Log("SALVAMENTO FORCADO CONCLUIDO!", "success");
             }
@@ -899,6 +912,13 @@ namespace MineSyncApp.Core
 
             try
             {
+                DockerSettings activeDockerCfg = _config.ReadDockerConfig();
+                string typeBlockReason = _config.ValidateServerTypeChange(activeDockerCfg.Type);
+                if (!string.IsNullOrEmpty(typeBlockReason))
+                {
+                    throw new InvalidOperationException(typeBlockReason);
+                }
+
                 Step(1, 3, "Salvando mundo antes de reiniciar");
                 DockerStatusInfo docker = await GetDockerStatusAsync().ConfigureAwait(false);
                 if (!docker.DockerRunning)
@@ -930,7 +950,7 @@ namespace MineSyncApp.Core
                 }
 
                 Log("SERVIDOR REINICIADO! Aguardando o mundo carregar novamente...", "success");
-                _config.AppendSessionLog("SERVIDOR REINICIADO", "Containers Docker recriados");
+                await AppendCloudSessionLogAsync("SERVIDOR REINICIADO", "Containers Docker recriados").ConfigureAwait(false);
             }
             finally
             {
@@ -948,26 +968,210 @@ namespace MineSyncApp.Core
                 string remote = _config.GetRemoteName();
                 string cloudBase = remote + ":" + CloudFolder;
 
-                Step(1, 3, "Verificando conexão com Google Drive");
+                Step(1, 4, "Verificando conexão com Google Drive");
                 ProcessRunResult aboutRes = await RunRcloneAsync(string.Format("about {0}:", remote), 10000, false).ConfigureAwait(false);
                 if (!aboutRes.Ok)
                 {
                     Log("Drive desconectado: a trava na nuvem poderá precisar ser removida manualmente.", "warn");
                 }
 
-                Step(2, 3, "Derrubando containers imediatamente sem salvar");
+                Step(2, 4, "Derrubando containers imediatamente sem salvar");
                 await RunProcessAsync("docker", "compose down", 60000, true).ConfigureAwait(false);
 
-                Step(3, 3, "Removendo travas de segurança");
+                Step(3, 4, "Removendo travas de segurança e gravando histórico");
                 await RunRcloneAsync(string.Format("delete \"{0}/lock.txt\"", cloudBase), 15000, false).ConfigureAwait(false);
                 if (File.Exists(_config.LockFile)) File.Delete(_config.LockFile);
+                await AppendCloudSessionLogAsync("SERVIDOR FECHADO SEM SALVAR", "Encerramento forçado sem sincronizar").ConfigureAwait(false);
 
-                Log("SERVIDOR FECHADO! (Nenhum dado salvo)", "warn");
-                _config.AppendSessionLog("SERVIDOR FECHADO SEM SALVAR", "Encerramento forçado sem sincronizar");
+                Step(4, 4, "Fechando Docker Desktop");
+                await CloseDockerDesktopAsync().ConfigureAwait(false);
+
+                Log("SERVIDOR E DOCKER FECHADOS! (Nenhum dado salvo)", "warn");
             }
             finally
             {
                 IsBusy = false;
+            }
+        }
+
+        private async Task CloseDockerDesktopAsync()
+        {
+            try
+            {
+                Log("Encerrando Docker Desktop...", "info");
+                ProcessRunResult stopRes = await RunProcessAsync("docker", "desktop stop", 30000, false).ConfigureAwait(false);
+                if (stopRes.Ok)
+                {
+                    Log("Motor do Docker Desktop parado.", "info");
+                }
+
+                await Task.Delay(1200).ConfigureAwait(false);
+
+                await Task.Run(delegate()
+                {
+                    string[] procNames = new string[]
+                    {
+                        "Docker Desktop",
+                        "com.docker.backend",
+                        "com.docker.build",
+                        "com.docker.proxy",
+                        "com.docker.dev-envs",
+                        "com.docker.extensions",
+                        "docker-agent",
+                        "vpnkit"
+                    };
+                    foreach (string procName in procNames)
+                    {
+                        try
+                        {
+                            Process[] procs = Process.GetProcessesByName(procName);
+                            foreach (Process p in procs)
+                            {
+                                try
+                                {
+                                    if (!p.HasExited)
+                                    {
+                                        p.Kill();
+                                        p.WaitForExit(3000);
+                                    }
+                                }
+                                catch { }
+                                finally
+                                {
+                                    try { p.Dispose(); } catch { }
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                }).ConfigureAwait(false);
+
+                await RunProcessAsync("wsl", "--terminate docker-desktop", 10000, false).ConfigureAwait(false);
+                Log("Docker Desktop fechado completamente.", "success");
+            }
+            catch (Exception ex)
+            {
+                Log("Aviso ao fechar Docker Desktop: " + ex.Message, "warn");
+            }
+        }
+
+        public async Task AppendCloudSessionLogAsync(string action, string details)
+        {
+            string newLine = ServerConfig.BuildSessionLogLine(action, details);
+            string localExisting = _config.ReadLocalSessionHistoryRaw();
+            string cloudBase = _config.GetRemoteName() + ":" + CloudFolder;
+            string remotePath = cloudBase + "/minesync_history.log";
+
+            try
+            {
+                string cloudExisting = "";
+                ProcessRunResult catRes = await RunRcloneAsync(string.Format("cat \"{0}\"", remotePath), 12000, false).ConfigureAwait(false);
+                if (catRes.Ok)
+                {
+                    cloudExisting = catRes.StdOut ?? "";
+                }
+
+                string merged = ServerConfig.MergeSessionLogTexts(cloudExisting, localExisting, newLine);
+                _config.WriteLocalSessionHistoryCache(merged);
+
+                ProcessRunResult upRes = await RunRcloneAsync(string.Format("copyto \"{0}\" \"{1}\"", _config.SessionHistoryFile, remotePath), 15000, false).ConfigureAwait(false);
+                if (!upRes.Ok)
+                {
+                    Log("Aviso: histórico salvo localmente, mas não foi possível enviar ao Google Drive agora.", "warn");
+                }
+            }
+            catch
+            {
+                string mergedLocal = ServerConfig.MergeSessionLogTexts(localExisting, null, newLine);
+                _config.WriteLocalSessionHistoryCache(mergedLocal);
+            }
+        }
+
+        public async Task<string> FetchCloudSessionHistoryTextAsync()
+        {
+            string localExisting = _config.ReadLocalSessionHistoryRaw();
+            string cloudBase = _config.GetRemoteName() + ":" + CloudFolder;
+            string remotePath = cloudBase + "/minesync_history.log";
+
+            try
+            {
+                ProcessRunResult catRes = await RunRcloneAsync(string.Format("cat \"{0}\"", remotePath), 12000, false).ConfigureAwait(false);
+                if (catRes.Ok)
+                {
+                    string cloudText = catRes.StdOut ?? "";
+                    string merged = ServerConfig.MergeSessionLogTexts(cloudText, localExisting, null);
+                    _config.WriteLocalSessionHistoryCache(merged);
+
+                    // If local had legacy lines not yet in Drive, push the merged log once so everyone sees them
+                    if (merged.Trim().Length > cloudText.Trim().Length)
+                    {
+                        await RunRcloneAsync(string.Format("copyto \"{0}\" \"{1}\"", _config.SessionHistoryFile, remotePath), 15000, false).ConfigureAwait(false);
+                    }
+                    return merged;
+                }
+                else if (!string.IsNullOrWhiteSpace(localExisting))
+                {
+                    // Cloud file does not exist yet: seed it from existing local/legacy history
+                    _config.WriteLocalSessionHistoryCache(localExisting);
+                    await RunRcloneAsync(string.Format("copyto \"{0}\" \"{1}\"", _config.SessionHistoryFile, remotePath), 15000, false).ConfigureAwait(false);
+                    return localExisting;
+                }
+            }
+            catch
+            {
+            }
+
+            return localExisting;
+        }
+
+        public async Task ClearCloudSessionHistoryAsync()
+        {
+            _config.ClearSessionLog();
+            string cloudBase = _config.GetRemoteName() + ":" + CloudFolder;
+            string remotePath = cloudBase + "/minesync_history.log";
+            await RunRcloneAsync(string.Format("delete \"{0}\"", remotePath), 15000, false).ConfigureAwait(false);
+        }
+
+        public async Task<bool> SyncConfigFilesToCloudAsync()
+        {
+            string cloudBase = _config.GetRemoteName() + ":" + CloudFolder;
+            bool allOk = true;
+            try
+            {
+                if (File.Exists(_config.ServerPropertiesFile))
+                {
+                    ProcessRunResult propRes = await RunRcloneAsync(
+                        string.Format("copyto \"{0}\" \"{1}/dados_mine/server.properties\"", _config.ServerPropertiesFile, cloudBase),
+                        20000,
+                        false
+                    ).ConfigureAwait(false);
+                    if (!propRes.Ok) allOk = false;
+                }
+
+                if (File.Exists(_config.PaperGlobalConfigFile))
+                {
+                    ProcessRunResult paperRes = await RunRcloneAsync(
+                        string.Format("copyto \"{0}\" \"{1}/dados_mine/config/paper-global.yml\"", _config.PaperGlobalConfigFile, cloudBase),
+                        20000,
+                        false
+                    ).ConfigureAwait(false);
+                    if (!paperRes.Ok) allOk = false;
+                }
+
+                if (allOk)
+                {
+                    Log("Configurações (server.properties / paper-global.yml) sincronizadas com o Google Drive.", "success");
+                }
+                else
+                {
+                    Log("Aviso: configurações salvas localmente, mas não foi possível sincronizar com o Google Drive agora.", "warn");
+                }
+                return allOk;
+            }
+            catch (Exception ex)
+            {
+                Log("Aviso ao sincronizar configurações no Drive: " + ex.Message, "warn");
+                return false;
             }
         }
 

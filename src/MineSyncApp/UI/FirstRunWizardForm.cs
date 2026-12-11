@@ -269,7 +269,12 @@ namespace MineSyncApp.UI
         private void ApplyPreset(PerformancePreset preset, Button clickedBtn)
         {
             SelectOrAdd(_cbMemory, preset.Memory);
-            SelectOrAdd(_cbServerType, preset.ServerType);
+            string targetType = preset.ServerType;
+            if (!string.IsNullOrEmpty(_config.ValidateServerTypeChange(targetType)))
+            {
+                targetType = _config.DetectLockedWorldServerType();
+            }
+            SelectOrAdd(_cbServerType, targetType);
             _numMaxPlayers.Value = Math.Max(_numMaxPlayers.Minimum, Math.Min(_numMaxPlayers.Maximum, preset.MaxPlayers));
             _numViewDist.Value = Math.Max(_numViewDist.Minimum, Math.Min(_numViewDist.Maximum, preset.ViewDistance));
             _numSimDist.Value = Math.Max(_numSimDist.Minimum, Math.Min(_numSimDist.Maximum, preset.SimulationDistance));
@@ -315,11 +320,21 @@ namespace MineSyncApp.UI
         {
             try
             {
+                string selectedType = Convert.ToString(_cbServerType.SelectedItem);
+                string blockMsg = _config.ValidateServerTypeChange(selectedType);
+                if (!string.IsNullOrEmpty(blockMsg))
+                {
+                    MessageBox.Show(blockMsg, "Tipo de Servidor Travado", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    string locked = _config.DetectLockedWorldServerType();
+                    if (!string.IsNullOrEmpty(locked)) SelectOrAdd(_cbServerType, locked);
+                    return;
+                }
+
                 _config.SetBackupPreferences(_txtBackupDir.Text, _chkLocalBackup.Checked);
 
                 DockerSettings currentDocker = _config.ReadDockerConfig();
                 currentDocker.Memory = Convert.ToString(_cbMemory.SelectedItem);
-                currentDocker.Type = Convert.ToString(_cbServerType.SelectedItem);
+                currentDocker.Type = selectedType;
                 _config.WriteDockerConfig(currentDocker);
 
                 Dictionary<string, string> props = new Dictionary<string, string>();
