@@ -725,6 +725,9 @@ namespace MineSyncApp.Core
                     throw new InvalidOperationException(typeBlockReason);
                 }
 
+                await TryAutoPromotePaperExperimentalToStableAsync().ConfigureAwait(false);
+                EnsurePlatformDirectories(activeDockerCfg.Type);
+
                 ProcessRunResult upRes = await RunProcessAsync("docker", "compose up -d", 120000, true).ConfigureAwait(false);
                 if (!upRes.Ok)
                 {
@@ -943,6 +946,8 @@ namespace MineSyncApp.Core
                 await RunProcessAsync("docker", "compose down", 60000, true).ConfigureAwait(false);
 
                 Step(3, 3, "Subindo Minecraft e túnel Playit novamente");
+                await TryAutoPromotePaperExperimentalToStableAsync().ConfigureAwait(false);
+                EnsurePlatformDirectories(activeDockerCfg.Type);
                 ProcessRunResult upRes = await RunProcessAsync("docker", "compose up -d", 120000, true).ConfigureAwait(false);
                 if (!upRes.Ok)
                 {
@@ -1132,9 +1137,53 @@ namespace MineSyncApp.Core
             await RunRcloneAsync(string.Format("delete \"{0}\"", remotePath), 15000, false).ConfigureAwait(false);
         }
 
+        public async Task TryAutoPromotePaperExperimentalToStableAsync()
+        {
+            try
+            {
+                DockerSettings cfg = _config.ReadDockerConfig();
+                if (!string.Equals(cfg.Type, "PAPER", StringComparison.OrdinalIgnoreCase)) return;
+                if (!string.Equals(cfg.PaperChannel, "experimental", StringComparison.OrdinalIgnoreCase)) return;
+                if (string.IsNullOrWhiteSpace(cfg.Version) || string.Equals(cfg.Version, "latest", StringComparison.OrdinalIgnoreCase)) return;
+
+                bool hasStable = await ServerConfig.HasStablePaperBuildAsync(cfg.Version).ConfigureAwait(false);
+                if (hasStable)
+                {
+                    cfg.PaperChannel = "default";
+                    _config.WriteDockerConfig(cfg);
+                    Log(string.Format("Versão {0} já possui release ESTÁVEL oficial do Paper! Canal promovido automaticamente para Estável (default).", cfg.Version), "success");
+                    await AppendCloudSessionLogAsync("CONFIGURAÇÃO ALTERADA", string.Format("Paper {0} promovido automaticamente de experimental -> estável", cfg.Version)).ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private void EnsurePlatformDirectories(string serverType)
+        {
+            try
+            {
+                string t = (serverType ?? "").Trim().ToUpperInvariant();
+                if (t == "FABRIC" || t == "FORGE")
+                {
+                    Directory.CreateDirectory(_config.ModsDir);
+                }
+                else if (t == "PAPER")
+                {
+                    Directory.CreateDirectory(_config.PluginsDir);
+                }
+            }
+            catch
+            {
+            }
+        }
+
         public async Task<bool> SyncConfigFilesToCloudAsync()
         {
             string cloudBase = _config.GetRemoteName() + ":" + CloudFolder;
+            DockerSettings dockerCfg = _config.ReadDockerConfig();
+            string serverType = (dockerCfg.Type ?? "").Trim().ToUpperInvariant();
             bool allOk = true;
             try
             {
@@ -1148,7 +1197,7 @@ namespace MineSyncApp.Core
                     if (!propRes.Ok) allOk = false;
                 }
 
-                if (File.Exists(_config.PaperGlobalConfigFile))
+                if (serverType == "PAPER" && File.Exists(_config.PaperGlobalConfigFile))
                 {
                     ProcessRunResult paperRes = await RunRcloneAsync(
                         string.Format("copyto \"{0}\" \"{1}/dados_mine/config/paper-global.yml\"", _config.PaperGlobalConfigFile, cloudBase),
@@ -1160,7 +1209,7 @@ namespace MineSyncApp.Core
 
                 if (allOk)
                 {
-                    Log("Configurações (server.properties / paper-global.yml) sincronizadas com o Google Drive.", "success");
+                    Log("Configurações do servidor sincronizadas com o Google Drive.", "success");
                 }
                 else
                 {

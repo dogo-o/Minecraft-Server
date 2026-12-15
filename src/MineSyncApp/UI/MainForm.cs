@@ -70,6 +70,7 @@ namespace MineSyncApp.UI
         private readonly Dictionary<string, Button> _navButtons = new Dictionary<string, Button>();
         private Label _lblDockerSide;
         private Label _lblDriveSide;
+        private Button _btnChangeVersionSide;
         private Label _lblHeaderStatus;
         private Label _lblHeaderSub;
         private Panel _statusDot;
@@ -140,6 +141,11 @@ namespace MineSyncApp.UI
         private ComboBox _cbMemory;
         private ComboBox _cbServerType;
         private TextBox _txtServerVersion;
+        private string _selectedServerVersion = "latest";
+        private string _selectedPaperChannel = "default";
+        private ComboBox _cbJavaImage;
+        private Label _lblPlatformFolderInfo;
+        private Button _btnOpenPlatformFolder;
         private ComboBox _cbOnlineMode;
         private TextBox _txtMotd;
         private ComboBox _cbDifficulty;
@@ -152,8 +158,15 @@ namespace MineSyncApp.UI
         private ComboBox _cbWhitelist;
         private ComboBox _cbHardcore;
         private NumericUpDown _numRconPort;
+        private Panel _platformSectionHost;
+        private Panel _panelPaperOptions;
+        private Panel _panelFabricOptions;
+        private Panel _panelForgeOptions;
+        private Panel _panelVanillaOptions;
         private ComboBox _cbTntDupe;
         private ComboBox _cbBedrockBreak;
+        private TextBox _txtFabricLoader;
+        private TextBox _txtForgeVersion;
         private Button _btnResetCfg;
         private Button _btnSaveCfg;
 
@@ -508,7 +521,7 @@ namespace MineSyncApp.UI
             // Sidebar footer
             Panel sideFooter = new Panel();
             sideFooter.Dock = DockStyle.Bottom;
-            sideFooter.Height = 132;
+            sideFooter.Height = 172;
             sideFooter.BackColor = Theme.BgSidebar;
 
             _lblDockerSide = Theme.CreateLabel("Docker: Verificando...", Theme.FontSmall, Theme.TextMuted);
@@ -520,15 +533,22 @@ namespace MineSyncApp.UI
             Label lblAppVer = Theme.CreateLabel("Aplicativo Nativo v2.0", Theme.FontSmall, Theme.TextDim);
             lblAppVer.Location = new Point(6, 52);
 
+            _btnChangeVersionSide = Theme.CreateButton("Versão: ...", Theme.BgElevated, Theme.Cyan);
+            _btnChangeVersionSide.Size = new Size(194, 34);
+            _btnChangeVersionSide.Location = new Point(2, 82);
+            _btnChangeVersionSide.Font = Theme.FontSmall;
+            _btnChangeVersionSide.Click += async delegate { await OpenVersionPickerAsync(); };
+
             Button btnExitSide = Theme.CreateButton("Sair do App", Theme.BgElevated, Theme.TextMuted);
             btnExitSide.Size = new Size(194, 32);
-            btnExitSide.Location = new Point(2, 82);
+            btnExitSide.Location = new Point(2, 124);
             btnExitSide.Font = Theme.FontSmall;
             btnExitSide.Click += delegate { ExitApplication(); };
 
             sideFooter.Controls.Add(_lblDockerSide);
             sideFooter.Controls.Add(_lblDriveSide);
             sideFooter.Controls.Add(lblAppVer);
+            sideFooter.Controls.Add(_btnChangeVersionSide);
             sideFooter.Controls.Add(btnExitSide);
             _sidebarPanel.Controls.Add(sideFooter);
 
@@ -1908,14 +1928,61 @@ namespace MineSyncApp.UI
                         try { SelectOrAddCombo(_cbServerType, locked); }
                         finally { _isLoadingConfigFields = false; }
                     }
+                    return;
                 }
+                UpdatePlatformSpecificUi(selected);
             };
             AddTwoFields(formGrid, "Memória RAM:", _cbMemory, "Tipo de Servidor:", _cbServerType, ref row);
 
-            _txtServerVersion = Theme.CreateTextBox(false);
+            _txtServerVersion = Theme.CreateTextBox(true);
+            _txtServerVersion.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            _txtServerVersion.Margin = new Padding(0, 0, 6, 0);
+
+            Button btnPickVersion = Theme.CreateButton("Mudar...", Theme.BgElevated, Theme.Cyan);
+            btnPickVersion.Dock = DockStyle.Fill;
+            btnPickVersion.Font = Theme.FontSmall;
+            btnPickVersion.Margin = new Padding(0, 4, 0, 4);
+            btnPickVersion.Click += async delegate { await OpenVersionPickerAsync(); };
+
+            TableLayoutPanel verPanel = new TableLayoutPanel();
+            verPanel.Dock = DockStyle.Fill;
+            verPanel.Margin = new Padding(0, 0, 16, 0);
+            verPanel.ColumnCount = 2;
+            verPanel.RowCount = 1;
+            verPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            verPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 84f));
+            verPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            verPanel.Controls.Add(_txtServerVersion, 0, 0);
+            verPanel.Controls.Add(btnPickVersion, 1, 0);
+
             _cbOnlineMode = Theme.CreateComboBox();
             _cbOnlineMode.Items.AddRange(new object[] { "TRUE", "FALSE" });
-            AddTwoFields(formGrid, "Versão do Minecraft:", _txtServerVersion, "Online Mode (Original):", _cbOnlineMode, ref row);
+            AddTwoFields(formGrid, "Versão do Minecraft:", verPanel, "Online Mode (Original):", _cbOnlineMode, ref row);
+
+            _cbJavaImage = Theme.CreateComboBox();
+            _cbJavaImage.Items.AddRange(new object[] { "latest", "java25", "java21", "java17", "java8" });
+
+            _lblPlatformFolderInfo = Theme.CreateLabel("0 plugins (.jar)", Theme.FontSmall, Theme.TextMuted);
+            _lblPlatformFolderInfo.Anchor = AnchorStyles.Left;
+
+            _btnOpenPlatformFolder = Theme.CreateButton("Abrir Pasta...", Theme.BgElevated, Theme.Emerald);
+            _btnOpenPlatformFolder.Dock = DockStyle.Fill;
+            _btnOpenPlatformFolder.Font = Theme.FontSmall;
+            _btnOpenPlatformFolder.Margin = new Padding(6, 4, 0, 4);
+            _btnOpenPlatformFolder.Click += delegate { OpenCurrentPlatformFolder(); };
+
+            TableLayoutPanel extFolderPanel = new TableLayoutPanel();
+            extFolderPanel.Dock = DockStyle.Fill;
+            extFolderPanel.Margin = new Padding(0);
+            extFolderPanel.ColumnCount = 2;
+            extFolderPanel.RowCount = 1;
+            extFolderPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            extFolderPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 118f));
+            extFolderPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            extFolderPanel.Controls.Add(_lblPlatformFolderInfo, 0, 0);
+            extFolderPanel.Controls.Add(_btnOpenPlatformFolder, 1, 0);
+
+            AddTwoFields(formGrid, "Imagem Java (Docker):", _cbJavaImage, "Mods / Plugins:", extFolderPanel, ref row);
 
             AddSectionRow(formGrid, "Propriedades do Mundo (dados_mine/server.properties)", ref row);
 
@@ -1947,13 +2014,65 @@ namespace MineSyncApp.UI
             _numRconPort = CreateNumeric(1024, 65535, 25575);
             AddTwoFields(formGrid, "Modo Hardcore:", _cbHardcore, "Porta RCON:", _numRconPort, ref row);
 
-            AddSectionRow(formGrid, "Mecânicas Técnicas do Paper (dados_mine/config/paper-global.yml)", ref row);
+            // Dynamic Platform-Specific Section (Paper / Fabric / Forge / Vanilla)
+            _platformSectionHost = new Panel();
+            _platformSectionHost.Dock = DockStyle.Fill;
+            _platformSectionHost.Margin = new Padding(0, 4, 0, 4);
+            _platformSectionHost.Height = 112;
 
+            // 1. PAPER panel
+            _panelPaperOptions = BuildPlatformSubGrid();
+            TableLayoutPanel paperGrid = (TableLayoutPanel)_panelPaperOptions;
+            int pRow = 0;
+            AddSectionRow(paperGrid, "Opções Exclusivas do Paper (dados_mine/config/paper-global.yml)", ref pRow);
             _cbTntDupe = Theme.CreateComboBox();
             _cbTntDupe.Items.AddRange(new object[] { "Desativado", "Ativado" });
             _cbBedrockBreak = Theme.CreateComboBox();
             _cbBedrockBreak.Items.AddRange(new object[] { "Desativado", "Ativado" });
-            AddTwoFields(formGrid, "Dupe de TNT / Trilhos:", _cbTntDupe, "Quebrar Bedrock (Pistão):", _cbBedrockBreak, ref row);
+            AddTwoFields(paperGrid, "Dupe de TNT / Trilhos:", _cbTntDupe, "Quebrar Bedrock (Pistão):", _cbBedrockBreak, ref pRow);
+            AddPlatformNoteRow(paperGrid, "Plugins (.jar) ficam em dados_mine/plugins e rodam só no servidor (os jogadores não precisam instalar nada).", ref pRow);
+
+            // 2. FABRIC panel
+            _panelFabricOptions = BuildPlatformSubGrid();
+            TableLayoutPanel fabricGrid = (TableLayoutPanel)_panelFabricOptions;
+            int fRow = 0;
+            AddSectionRow(fabricGrid, "Opções Exclusivas do Fabric (Loader & Mods)", ref fRow);
+            _txtFabricLoader = Theme.CreateTextBox(false);
+            Theme.SetPlaceholder(_txtFabricLoader, "auto (usa a versão mais recente)");
+            Label lblFabHint = Theme.CreateLabel("Coloque mods (.jar) em dados_mine/mods", Theme.FontSmall, Theme.Cyan);
+            lblFabHint.Anchor = AnchorStyles.Left;
+            AddTwoFields(fabricGrid, "Fabric Loader Version:", _txtFabricLoader, "Pasta de Mods:", lblFabHint, ref fRow);
+            AddPlatformNoteRow(fabricGrid, "No Fabric, Dupe de TNT e quebra de Bedrock já funcionam nativamente. Todos os amigos precisam dos mesmos mods no PC.", ref fRow);
+
+            // 3. FORGE panel
+            _panelForgeOptions = BuildPlatformSubGrid();
+            TableLayoutPanel forgeGrid = (TableLayoutPanel)_panelForgeOptions;
+            int fgRow = 0;
+            AddSectionRow(forgeGrid, "Opções Exclusivas do Forge (Build & Modpacks)", ref fgRow);
+            _txtForgeVersion = Theme.CreateTextBox(false);
+            Theme.SetPlaceholder(_txtForgeVersion, "auto (usa a build recomendada)");
+            Label lblForgeHint = Theme.CreateLabel("Recomendado 4G–8G+ de RAM para modpacks", Theme.FontSmall, Color.FromArgb(251, 191, 36));
+            lblForgeHint.Anchor = AnchorStyles.Left;
+            AddTwoFields(forgeGrid, "Build Forge (opcional):", _txtForgeVersion, "Desempenho Forge:", lblForgeHint, ref fgRow);
+            AddPlatformNoteRow(forgeGrid, "Mods (.jar) em dados_mine/mods precisam estar instalados também no cliente. Versões 1.18–1.20.4 usam Imagem Java 17.", ref fgRow);
+
+            // 4. VANILLA panel
+            _panelVanillaOptions = BuildPlatformSubGrid();
+            TableLayoutPanel vanillaGrid = (TableLayoutPanel)_panelVanillaOptions;
+            int vRow = 0;
+            AddSectionRow(vanillaGrid, "Modo Vanilla Oficial (Mojang)", ref vRow);
+            AddPlatformNoteRow(vanillaGrid, "Servidor 100% puro da Mojang: Dupe de TNT, quebra de Bedrock e toda redstone funcionam nativamente sem paper-global.yml.", ref vRow);
+            AddPlatformNoteRow(vanillaGrid, "Para personalizar sem mods, adicione datapacks (.zip ou pasta) em dados_mine/world/datapacks.", ref vRow);
+
+            _platformSectionHost.Controls.Add(_panelPaperOptions);
+            _platformSectionHost.Controls.Add(_panelFabricOptions);
+            _platformSectionHost.Controls.Add(_panelForgeOptions);
+            _platformSectionHost.Controls.Add(_panelVanillaOptions);
+
+            formGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 118f));
+            formGrid.Controls.Add(_platformSectionHost, 0, row);
+            formGrid.SetColumnSpan(_platformSectionHost, 4);
+            row++;
 
             scrollHost.Controls.Add(formGrid);
             outer.Controls.Add(Theme.CreateCardHeader("Configurações do Servidor", "Edite pasta do servidor, presets de desempenho, Docker e server.properties", cfgHeaderBtns), 0, 0);
@@ -2004,13 +2123,29 @@ namespace MineSyncApp.UI
             grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 40f));
             Label lbl1 = Theme.CreateLabel(l1, Theme.FontBase, Theme.TextMuted);
             lbl1.Anchor = AnchorStyles.Left;
-            c1.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            c1.Margin = new Padding(0, 0, 16, 0);
+            if (c1 is TextBox || c1 is ComboBox || c1 is NumericUpDown)
+            {
+                c1.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+                c1.Margin = new Padding(0, 0, 16, 0);
+            }
+            else
+            {
+                c1.Dock = DockStyle.Fill;
+                c1.Margin = new Padding(0, 0, 16, 0);
+            }
 
             Label lbl2 = Theme.CreateLabel(l2, Theme.FontBase, Theme.TextMuted);
             lbl2.Anchor = AnchorStyles.Left;
-            c2.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            c2.Margin = new Padding(0);
+            if (c2 is TextBox || c2 is ComboBox || c2 is NumericUpDown)
+            {
+                c2.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+                c2.Margin = new Padding(0);
+            }
+            else
+            {
+                c2.Dock = DockStyle.Fill;
+                c2.Margin = new Padding(0);
+            }
 
             grid.Controls.Add(lbl1, 0, row);
             grid.Controls.Add(c1, 1, row);
@@ -2832,8 +2967,17 @@ namespace MineSyncApp.UI
                     ? lockedType
                     : docker.Type;
                 SelectOrAddCombo(_cbServerType, effectiveType);
-                _txtServerVersion.Text = docker.Version;
+                _selectedServerVersion = string.IsNullOrWhiteSpace(docker.Version) ? "latest" : docker.Version.Trim();
+                _selectedPaperChannel = string.IsNullOrWhiteSpace(docker.PaperChannel) ? "default" : docker.PaperChannel.Trim().ToLowerInvariant();
+                UpdateVersionDisplayLabels();
                 SelectOrAddCombo(_cbOnlineMode, docker.OnlineMode.ToUpperInvariant());
+                SelectOrAddCombo(_cbJavaImage, string.IsNullOrWhiteSpace(docker.JavaImageTag) ? "latest" : docker.JavaImageTag.Trim());
+                _txtFabricLoader.Text = (string.IsNullOrWhiteSpace(docker.FabricLoaderVersion) || string.Equals(docker.FabricLoaderVersion, "auto", StringComparison.OrdinalIgnoreCase))
+                    ? ""
+                    : docker.FabricLoaderVersion.Trim();
+                _txtForgeVersion.Text = (string.IsNullOrWhiteSpace(docker.ForgeVersion) || string.Equals(docker.ForgeVersion, "auto", StringComparison.OrdinalIgnoreCase))
+                    ? ""
+                    : docker.ForgeVersion.Trim();
 
                 Dictionary<string, string> props = _config.ReadServerProperties();
                 _txtMotd.Text = GetProp(props, "motd", "A Minecraft Server");
@@ -2851,6 +2995,8 @@ namespace MineSyncApp.UI
                 PaperExploitSettings paper = _config.ReadPaperExploitSettings();
                 SelectOrAddCombo(_cbTntDupe, paper.AllowTntDupe ? "Ativado" : "Desativado");
                 SelectOrAddCombo(_cbBedrockBreak, paper.AllowBedrockBreak ? "Ativado" : "Desativado");
+
+                UpdatePlatformSpecificUi(effectiveType);
             }
             catch (Exception ex)
             {
@@ -2866,11 +3012,20 @@ namespace MineSyncApp.UI
         {
             if (preset == null) return;
             _isLoadingConfigFields = true;
-            string effectiveType = preset.ServerType;
+            string currentSelected = Convert.ToString(_cbServerType.SelectedItem);
+            string effectiveType = string.IsNullOrWhiteSpace(currentSelected) ? preset.ServerType : currentSelected.Trim().ToUpperInvariant();
+            string effectiveMemory = preset.Memory;
+            if (effectiveType == "FORGE" || effectiveType == "FABRIC")
+            {
+                if (preset.Id == "low") effectiveMemory = "4G";
+                else if (preset.Id == "medium") effectiveMemory = "6G";
+                else if (preset.Id == "high") effectiveMemory = "10G";
+            }
+
             try
             {
-                SelectOrAddCombo(_cbMemory, preset.Memory);
-                if (!string.IsNullOrEmpty(_config.ValidateServerTypeChange(preset.ServerType)))
+                SelectOrAddCombo(_cbMemory, effectiveMemory);
+                if (!string.IsNullOrEmpty(_config.ValidateServerTypeChange(effectiveType)))
                 {
                     effectiveType = _config.DetectLockedWorldServerType();
                 }
@@ -2883,10 +3038,14 @@ namespace MineSyncApp.UI
             {
                 _isLoadingConfigFields = false;
             }
+            UpdatePlatformSpecificUi(effectiveType);
 
-            AppendDashLog(string.Format("Preset '{0}' preenchido ({1} RAM, {2}, View {3}, Sim {4}). Clique em 'Salvar Configurações' para aplicar.", preset.Name, preset.Memory, effectiveType, preset.ViewDistance, preset.SimulationDistance), "info");
+            string extraNote = (effectiveType == "FORGE" || effectiveType == "FABRIC")
+                ? "\n(RAM ajustada automaticamente para suportar mods no " + effectiveType + ")"
+                : "";
+            AppendDashLog(string.Format("Preset '{0}' preenchido ({1} RAM, {2}, View {3}, Sim {4}). Clique em 'Salvar Configurações' para aplicar.", preset.Name, effectiveMemory, effectiveType, preset.ViewDistance, preset.SimulationDistance), "info");
             MessageBox.Show(
-                string.Format("Preset \"{0}\" preenchido!\n\n{1}\n• Memória RAM: {2}\n• Tipo: {3}\n• Máx. Jogadores: {4}\n• View Distance: {5}\n• Simulation Distance: {6}\n\nClique em \"Salvar Configurações\" no topo para gravar.", preset.Name, preset.Recommendation, preset.Memory, effectiveType, preset.MaxPlayers, preset.ViewDistance, preset.SimulationDistance),
+                string.Format("Preset \"{0}\" preenchido!\n\n{1}\n• Memória RAM: {2}\n• Tipo: {3}\n• Máx. Jogadores: {4}\n• View Distance: {5}\n• Simulation Distance: {6}{7}\n\nClique em \"Salvar Configurações\" no topo para gravar.", preset.Name, preset.Recommendation, effectiveMemory, effectiveType, preset.MaxPlayers, preset.ViewDistance, preset.SimulationDistance, extraNote),
                 "Preset Aplicado",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information
@@ -2968,7 +3127,11 @@ namespace MineSyncApp.UI
                 DockerSettings docker = new DockerSettings();
                 docker.Memory = Convert.ToString(_cbMemory.SelectedItem);
                 docker.Type = selectedType;
-                docker.Version = string.IsNullOrWhiteSpace(_txtServerVersion.Text) ? "latest" : _txtServerVersion.Text.Trim();
+                docker.Version = string.IsNullOrWhiteSpace(_selectedServerVersion) ? "latest" : _selectedServerVersion.Trim();
+                docker.PaperChannel = string.IsNullOrWhiteSpace(_selectedPaperChannel) ? "default" : _selectedPaperChannel.Trim();
+                docker.FabricLoaderVersion = string.IsNullOrWhiteSpace(_txtFabricLoader.Text) ? "auto" : _txtFabricLoader.Text.Trim();
+                docker.ForgeVersion = string.IsNullOrWhiteSpace(_txtForgeVersion.Text) ? "auto" : _txtForgeVersion.Text.Trim();
+                docker.JavaImageTag = string.IsNullOrWhiteSpace(Convert.ToString(_cbJavaImage.SelectedItem)) ? "latest" : Convert.ToString(_cbJavaImage.SelectedItem);
                 docker.OnlineMode = Convert.ToString(_cbOnlineMode.SelectedItem);
                 _config.WriteDockerConfig(docker);
 
@@ -2986,14 +3149,27 @@ namespace MineSyncApp.UI
                 props["rcon.port"] = _numRconPort.Value.ToString();
                 _config.WriteServerProperties(props);
 
+                bool isPaper = string.Equals(selectedType, "PAPER", StringComparison.OrdinalIgnoreCase);
                 bool allowTntDupe = string.Equals(Convert.ToString(_cbTntDupe.SelectedItem), "Ativado", StringComparison.OrdinalIgnoreCase);
                 bool allowBedrockBreak = string.Equals(Convert.ToString(_cbBedrockBreak.SelectedItem), "Ativado", StringComparison.OrdinalIgnoreCase);
-                _config.WritePaperExploitSettings(allowTntDupe, allowBedrockBreak);
+                if (isPaper)
+                {
+                    _config.WritePaperExploitSettings(allowTntDupe, allowBedrockBreak);
+                }
 
                 List<string> changes = new List<string>();
                 if (!string.Equals(prevDocker.Memory, docker.Memory, StringComparison.OrdinalIgnoreCase)) changes.Add("RAM: " + prevDocker.Memory + " -> " + docker.Memory);
                 if (!string.Equals(prevDocker.Type, docker.Type, StringComparison.OrdinalIgnoreCase)) changes.Add("Tipo: " + prevDocker.Type + " -> " + docker.Type);
                 if (!string.Equals(prevDocker.Version, docker.Version, StringComparison.OrdinalIgnoreCase)) changes.Add("Versão: " + prevDocker.Version + " -> " + docker.Version);
+                if (!string.Equals(prevDocker.JavaImageTag, docker.JavaImageTag, StringComparison.OrdinalIgnoreCase)) changes.Add("Java: " + prevDocker.JavaImageTag + " -> " + docker.JavaImageTag);
+                if (string.Equals(selectedType, "FABRIC", StringComparison.OrdinalIgnoreCase) && !string.Equals(prevDocker.FabricLoaderVersion, docker.FabricLoaderVersion, StringComparison.OrdinalIgnoreCase))
+                {
+                    changes.Add("FabricLoader: " + prevDocker.FabricLoaderVersion + " -> " + docker.FabricLoaderVersion);
+                }
+                if (string.Equals(selectedType, "FORGE", StringComparison.OrdinalIgnoreCase) && !string.Equals(prevDocker.ForgeVersion, docker.ForgeVersion, StringComparison.OrdinalIgnoreCase))
+                {
+                    changes.Add("ForgeVersion: " + prevDocker.ForgeVersion + " -> " + docker.ForgeVersion);
+                }
                 if (!string.Equals(prevDocker.OnlineMode, docker.OnlineMode, StringComparison.OrdinalIgnoreCase)) changes.Add("OnlineMode: " + prevDocker.OnlineMode + " -> " + docker.OnlineMode);
                 foreach (KeyValuePair<string, string> kv in props)
                 {
@@ -3003,8 +3179,8 @@ namespace MineSyncApp.UI
                         changes.Add(kv.Key + ": " + (string.IsNullOrEmpty(oldVal) ? "(vazio)" : oldVal) + " -> " + (kv.Value ?? ""));
                     }
                 }
-                if (prevPaper.AllowTntDupe != allowTntDupe) changes.Add("dupe-tnt: " + (prevPaper.AllowTntDupe ? "Ativado" : "Desativado") + " -> " + (allowTntDupe ? "Ativado" : "Desativado"));
-                if (prevPaper.AllowBedrockBreak != allowBedrockBreak) changes.Add("quebrar-bedrock: " + (prevPaper.AllowBedrockBreak ? "Ativado" : "Desativado") + " -> " + (allowBedrockBreak ? "Ativado" : "Desativado"));
+                if (isPaper && prevPaper.AllowTntDupe != allowTntDupe) changes.Add("dupe-tnt: " + (prevPaper.AllowTntDupe ? "Ativado" : "Desativado") + " -> " + (allowTntDupe ? "Ativado" : "Desativado"));
+                if (isPaper && prevPaper.AllowBedrockBreak != allowBedrockBreak) changes.Add("quebrar-bedrock: " + (prevPaper.AllowBedrockBreak ? "Ativado" : "Desativado") + " -> " + (allowBedrockBreak ? "Ativado" : "Desativado"));
 
                 bool syncedCloud = await _engine.SyncConfigFilesToCloudAsync();
                 if (changes.Count > 0)
@@ -3026,6 +3202,178 @@ namespace MineSyncApp.UI
                 _btnSaveCfg.Text = "Salvar Configurações";
                 _btnSaveCfg.Enabled = true;
                 _btnResetCfg.Enabled = true;
+            }
+        }
+
+        private static TableLayoutPanel BuildPlatformSubGrid()
+        {
+            TableLayoutPanel sub = new TableLayoutPanel();
+            sub.Dock = DockStyle.Fill;
+            sub.Margin = new Padding(0);
+            sub.ColumnCount = 4;
+            sub.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 185f));
+            sub.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+            sub.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 185f));
+            sub.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+            return sub;
+        }
+
+        private static void AddPlatformNoteRow(TableLayoutPanel grid, string text, ref int row)
+        {
+            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 32f));
+            Label lbl = Theme.CreateLabel(text, Theme.FontSmall, Theme.TextMuted);
+            lbl.AutoSize = false;
+            lbl.Dock = DockStyle.Fill;
+            lbl.TextAlign = ContentAlignment.MiddleLeft;
+            grid.Controls.Add(lbl, 0, row);
+            grid.SetColumnSpan(lbl, 4);
+            row++;
+        }
+
+        private void UpdatePlatformSpecificUi(string serverType)
+        {
+            string t = (serverType ?? "PAPER").Trim().ToUpperInvariant();
+            if (_panelPaperOptions != null) _panelPaperOptions.Visible = (t == "PAPER");
+            if (_panelFabricOptions != null) _panelFabricOptions.Visible = (t == "FABRIC");
+            if (_panelForgeOptions != null) _panelForgeOptions.Visible = (t == "FORGE");
+            if (_panelVanillaOptions != null) _panelVanillaOptions.Visible = (t == "VANILLA");
+
+            if (_lblPlatformFolderInfo != null && _btnOpenPlatformFolder != null)
+            {
+                if (t == "PAPER")
+                {
+                    int cnt = ServerConfig.CountJarFiles(_config.PluginsDir);
+                    _lblPlatformFolderInfo.Text = string.Format("{0} plugin(s) (.jar)", cnt);
+                    _btnOpenPlatformFolder.Text = "Abrir plugins/";
+                }
+                else if (t == "FABRIC" || t == "FORGE")
+                {
+                    int cnt = ServerConfig.CountJarFiles(_config.ModsDir);
+                    _lblPlatformFolderInfo.Text = string.Format("{0} mod(s) (.jar)", cnt);
+                    _btnOpenPlatformFolder.Text = "Abrir mods/";
+                }
+                else
+                {
+                    int cnt = ServerConfig.CountDatapacks(_config.DatapacksDir);
+                    _lblPlatformFolderInfo.Text = string.Format("{0} datapack(s)", cnt);
+                    _btnOpenPlatformFolder.Text = "Abrir datapacks/";
+                }
+            }
+        }
+
+        private void OpenCurrentPlatformFolder()
+        {
+            string t = Convert.ToString(_cbServerType != null ? _cbServerType.SelectedItem : "PAPER").Trim().ToUpperInvariant();
+            string targetDir = _config.PluginsDir;
+            if (t == "FABRIC" || t == "FORGE") targetDir = _config.ModsDir;
+            else if (t == "VANILLA") targetDir = _config.DatapacksDir;
+
+            try
+            {
+                Directory.CreateDirectory(targetDir);
+                Process.Start("explorer.exe", targetDir);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Não foi possível abrir a pasta: " + ex.Message, "Pasta de Extensões", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        private void UpdateVersionDisplayLabels()
+        {
+            bool isExp = string.Equals(_selectedPaperChannel, "experimental", StringComparison.OrdinalIgnoreCase);
+            string display = isExp ? (_selectedServerVersion + " (Experimental)") : _selectedServerVersion;
+            if (_txtServerVersion != null)
+            {
+                _txtServerVersion.Text = display;
+            }
+            if (_btnChangeVersionSide != null)
+            {
+                _btnChangeVersionSide.Text = isExp
+                    ? string.Format("Versão: {0} (Exp)", _selectedServerVersion)
+                    : string.Format("Versão: {0}", _selectedServerVersion);
+                _btnChangeVersionSide.ForeColor = isExp ? Color.FromArgb(251, 191, 36) : Theme.Cyan;
+            }
+        }
+
+        private async Task OpenVersionPickerAsync()
+        {
+            DockerSettings current = _config.ReadDockerConfig();
+            string uiType = (_cbServerType != null && _cbServerType.SelectedItem != null)
+                ? Convert.ToString(_cbServerType.SelectedItem)
+                : current.Type;
+            string serverType = string.IsNullOrWhiteSpace(uiType) ? "PAPER" : uiType.Trim().ToUpperInvariant();
+            string currentVer = string.IsNullOrWhiteSpace(current.Version) ? "latest" : current.Version;
+            string currentChan = string.IsNullOrWhiteSpace(current.PaperChannel) ? "default" : current.PaperChannel;
+
+            using (VersionPickerForm picker = new VersionPickerForm(serverType, currentVer, currentChan))
+            {
+                if (picker.ShowDialog(this) != DialogResult.OK)
+                {
+                    return;
+                }
+
+                string nextVer = picker.SelectedVersion;
+                string nextChan = picker.SelectedChannel;
+                string recommendedJava = ServerConfig.RecommendJavaTagForVersion(nextVer);
+
+                // Warn on downgrade vs currently installed jar
+                string installedVer = _config.DetectInstalledWorldVersion();
+                if (!string.IsNullOrEmpty(installedVer) &&
+                    !string.Equals(nextVer, "latest", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(nextVer, "SNAPSHOT", StringComparison.OrdinalIgnoreCase) &&
+                    ServerConfig.CompareVersionStrings(nextVer, installedVer) < 0)
+                {
+                    DialogResult downConfirm = MessageBox.Show(
+                        string.Format("ATENÇÃO — DOWNGRADE DETECTADO!\n\nSeu mapa atual está na versão {0} e você escolheu a versão {1}.\nVoltar para uma versão anterior no Minecraft pode corromper o mundo!\n\nDeseja realmente aplicar a versão {1}?", installedVer, nextVer),
+                        "Aviso de Downgrade",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Warning
+                    );
+                    if (downConfirm != DialogResult.Yes) return;
+                }
+
+                if (string.Equals(nextChan, "experimental", StringComparison.OrdinalIgnoreCase))
+                {
+                    string autoPromoLine = serverType == "PAPER"
+                        ? "\n• Assim que sair a release estável oficial de " + nextVer + ", o MineSync Pro promoverá o canal para Estável automaticamente."
+                        : "";
+                    DialogResult expConfirm = MessageBox.Show(
+                        string.Format("Você escolheu {0} ({1} Experimental).{2}\n• Como é uma versão experimental/de testes, mantenha seu backup no Drive antes de iniciar.\n\nConfirmar mudança para {0}?", nextVer, serverType, autoPromoLine),
+                        "Versão Experimental",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Information
+                    );
+                    if (expConfirm != DialogResult.Yes) return;
+                }
+
+                string prevJava = current.JavaImageTag;
+                current.Type = serverType;
+                current.Version = nextVer;
+                current.PaperChannel = nextChan;
+                current.JavaImageTag = recommendedJava;
+                _config.WriteDockerConfig(current);
+
+                _selectedServerVersion = nextVer;
+                _selectedPaperChannel = nextChan;
+                UpdateVersionDisplayLabels();
+                if (_cbJavaImage != null)
+                {
+                    SelectOrAddCombo(_cbJavaImage, recommendedJava);
+                }
+
+                string oldDesc = currentVer + (currentChan == "experimental" ? " (Experimental)" : " (Estável)");
+                string newDesc = nextVer + (nextChan == "experimental" ? " (Experimental)" : " (Estável)");
+                string javaNotice = !string.Equals(prevJava, recommendedJava, StringComparison.OrdinalIgnoreCase)
+                    ? string.Format("\nImagem Java ajustada automaticamente para: {0}", recommendedJava)
+                    : "";
+                AppendDashLog(string.Format("Versão do servidor ({0}) alterada: {1} -> {2} (Java: {3})", serverType, oldDesc, newDesc, recommendedJava), "success");
+                await _engine.AppendCloudSessionLogAsync("CONFIGURAÇÃO ALTERADA", string.Format("Versão ({0}): {1} -> {2} (Java: {3})", serverType, oldDesc, newDesc, recommendedJava));
+
+                string tip = _lastDocker.McRunning
+                    ? "Clique em '↻ Reiniciar' no Dashboard para aplicar a nova versão agora."
+                    : "Na próxima vez que clicar em '▶ Iniciar', o servidor já subirá nessa versão.";
+                MessageBox.Show("Versão atualizada para " + newDesc + "!" + javaNotice + "\n\n" + tip, "Versão do Minecraft", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }
 

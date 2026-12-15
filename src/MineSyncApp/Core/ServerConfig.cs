@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 
 namespace MineSyncApp.Core
 {
@@ -55,11 +58,33 @@ namespace MineSyncApp.Core
         public bool ConfigFileExists { get; set; }
     }
 
+    public class MinecraftVersionOption
+    {
+        public string Version { get; set; }
+        public string Channel { get; set; }
+        public string Badge { get; set; }
+        public string Details { get; set; }
+        public bool IsExperimental { get; set; }
+
+        public MinecraftVersionOption()
+        {
+            Version = "latest";
+            Channel = "default";
+            Badge = "Estável";
+            Details = "";
+            IsExperimental = false;
+        }
+    }
+
     public class DockerSettings
     {
         public string Memory { get; set; }
         public string Type { get; set; }
         public string Version { get; set; }
+        public string PaperChannel { get; set; }
+        public string FabricLoaderVersion { get; set; }
+        public string ForgeVersion { get; set; }
+        public string JavaImageTag { get; set; }
         public string OnlineMode { get; set; }
         public bool PlayitConfigured { get; set; }
         public string PlayitKeyMasked { get; set; }
@@ -70,6 +95,10 @@ namespace MineSyncApp.Core
             Memory = "4G";
             Type = "VANILLA";
             Version = "latest";
+            PaperChannel = "default";
+            FabricLoaderVersion = "auto";
+            ForgeVersion = "auto";
+            JavaImageTag = "latest";
             OnlineMode = "TRUE";
             PlayitPort = 25565;
             PlayitKeyMasked = "";
@@ -304,7 +333,65 @@ namespace MineSyncApp.Core
         public string EnvFile { get { return Path.Combine(WorkspaceDir, ".env"); } }
         public string ServerPropertiesFile { get { return Path.Combine(DadosMineDir, "server.properties"); } }
         public string PaperGlobalConfigFile { get { return Path.Combine(DadosMineDir, "config", "paper-global.yml"); } }
+        public string ModsDir { get { return Path.Combine(DadosMineDir, "mods"); } }
+        public string PluginsDir { get { return Path.Combine(DadosMineDir, "plugins"); } }
+        public string DatapacksDir { get { return Path.Combine(WorldDir, "datapacks"); } }
         public string SessionHistoryFile { get { return Path.Combine(WorkspaceDir, "minesync_history.log"); } }
+
+        public static int CountJarFiles(string dir)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return 0;
+                return Directory.GetFiles(dir, "*.jar", SearchOption.TopDirectoryOnly).Length;
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        public static int CountDatapacks(string dir)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return 0;
+                int zips = Directory.GetFiles(dir, "*.zip", SearchOption.TopDirectoryOnly).Length;
+                int dirs = Directory.GetDirectories(dir).Length;
+                return zips + dirs;
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        public static string RecommendJavaTagForVersion(string version)
+        {
+            if (string.IsNullOrWhiteSpace(version)) return "latest";
+            string v = version.Trim();
+            if (string.Equals(v, "latest", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(v, "SNAPSHOT", StringComparison.OrdinalIgnoreCase))
+            {
+                return "latest";
+            }
+
+            Match m = Regex.Match(v, @"^(\d+)\.(\d+)(?:\.(\d+))?");
+            if (!m.Success) return "latest";
+
+            int major = int.Parse(m.Groups[1].Value);
+            int minor = int.Parse(m.Groups[2].Value);
+            int patch = m.Groups[3].Success ? int.Parse(m.Groups[3].Value) : 0;
+
+            if (major >= 26) return "latest";
+            if (major == 1)
+            {
+                if (minor >= 21 || (minor == 20 && patch >= 5)) return "java21";
+                if (minor >= 17) return "java17";
+                return "java8";
+            }
+            return "latest";
+        }
         public string LegacySessionHistoryFile { get { return Path.Combine(DadosMineDir, "minesync_history.log"); } }
         public string LockFile { get { return Path.Combine(WorkspaceDir, "lock.txt"); } }
 
@@ -796,6 +883,55 @@ namespace MineSyncApp.Core
             return yaml;
         }
 
+        private static string ExtractDockerImageTag(string yaml)
+        {
+            if (string.IsNullOrEmpty(yaml)) return "latest";
+            Match m = Regex.Match(yaml, @"image:\s*[""']?itzg/minecraft-server(?::([^\s""']+))?[""']?", RegexOptions.IgnoreCase);
+            if (m.Success && m.Groups[1].Success && !string.IsNullOrWhiteSpace(m.Groups[1].Value))
+            {
+                return m.Groups[1].Value.Trim();
+            }
+            return "latest";
+        }
+
+        private static string ReplaceDockerImageTag(string yaml, string tag)
+        {
+            string cleanTag = string.IsNullOrWhiteSpace(tag) ? "latest" : tag.Trim();
+            string replacement = string.Equals(cleanTag, "latest", StringComparison.OrdinalIgnoreCase)
+                ? "image: itzg/minecraft-server"
+                : ("image: itzg/minecraft-server:" + cleanTag);
+            return Regex.Replace(yaml, @"image:\s*[""']?itzg/minecraft-server(?::[^\s""']+)?[""']?", replacement, RegexOptions.IgnoreCase);
+        }
+
+        private static string UpsertOptionalComposeEnv(string yaml, string envName, string propName, string value, string eol)
+        {
+            string clean = (value ?? "").Trim();
+            bool remove = string.IsNullOrEmpty(clean)
+                || string.Equals(clean, "auto", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(clean, "latest", StringComparison.OrdinalIgnoreCase);
+
+            string linePattern = @"(?m)^[ \t]*" + Regex.Escape(propName) + @"\s*:[^\r\n]*(\r?\n)?";
+            if (remove)
+            {
+                return Regex.Replace(yaml, linePattern, "");
+            }
+
+            if (Regex.IsMatch(yaml, @"(?m)^[ \t]*" + Regex.Escape(propName) + @"\s*:"))
+            {
+                return ReplaceComposeVar(yaml, envName, propName, clean);
+            }
+
+            if (Regex.IsMatch(yaml, @"(?m)^([ \t]*)VERSION\s*:.*$"))
+            {
+                return Regex.Replace(
+                    yaml,
+                    @"(?m)^([ \t]*)(VERSION\s*:.*)$",
+                    "${1}${2}" + eol + "${1}" + propName + ": \"${" + envName + ":-" + clean + "}\""
+                );
+            }
+            return yaml;
+        }
+
         public DockerSettings ReadDockerConfig()
         {
             DockerSettings settings = new DockerSettings();
@@ -808,6 +944,10 @@ namespace MineSyncApp.Core
             settings.Memory = env.TryGetValue("MC_MEMORY", out val) ? val : ExtractComposeVar(yaml, "MC_MEMORY", "MEMORY", "4G");
             settings.Type = env.TryGetValue("MC_TYPE", out val) ? val : ExtractComposeVar(yaml, "MC_TYPE", "TYPE", "VANILLA");
             settings.Version = env.TryGetValue("MC_VERSION", out val) ? val : ExtractComposeVar(yaml, "MC_VERSION", "VERSION", "latest");
+            settings.PaperChannel = env.TryGetValue("MC_PAPER_CHANNEL", out val) ? val : ExtractComposeVar(yaml, "MC_PAPER_CHANNEL", "PAPER_CHANNEL", "default");
+            settings.FabricLoaderVersion = env.TryGetValue("MC_FABRIC_LOADER_VERSION", out val) ? val : ExtractComposeVar(yaml, "MC_FABRIC_LOADER_VERSION", "FABRIC_LOADER_VERSION", "auto");
+            settings.ForgeVersion = env.TryGetValue("MC_FORGE_VERSION", out val) ? val : ExtractComposeVar(yaml, "MC_FORGE_VERSION", "FORGE_VERSION", "auto");
+            settings.JavaImageTag = ExtractDockerImageTag(yaml);
             settings.OnlineMode = env.TryGetValue("MC_ONLINE_MODE", out val) ? val : ExtractComposeVar(yaml, "MC_ONLINE_MODE", "ONLINE_MODE", "TRUE");
 
             if (File.Exists(PlayitTomlFile))
@@ -836,15 +976,60 @@ namespace MineSyncApp.Core
         public void WriteDockerConfig(DockerSettings settings)
         {
             if (settings == null) return;
+            string typeUpper = (settings.Type ?? "VANILLA").Trim().ToUpperInvariant();
+            string channel = string.IsNullOrWhiteSpace(settings.PaperChannel) ? "default" : settings.PaperChannel.Trim();
+            string fabricLoader = (settings.FabricLoaderVersion ?? "auto").Trim();
+            string forgeVer = (settings.ForgeVersion ?? "auto").Trim();
+            string javaTag = string.IsNullOrWhiteSpace(settings.JavaImageTag) ? "latest" : settings.JavaImageTag.Trim();
 
             if (File.Exists(DockerComposeFile))
             {
                 string yaml = File.ReadAllText(DockerComposeFile, Encoding.UTF8);
+                string eol = yaml.Contains("\r\n") ? "\r\n" : "\n";
+                yaml = ReplaceDockerImageTag(yaml, javaTag);
                 yaml = ReplaceComposeVar(yaml, "MC_MEMORY", "MEMORY", settings.Memory.Trim());
-                yaml = ReplaceComposeVar(yaml, "MC_TYPE", "TYPE", settings.Type.Trim());
+                yaml = ReplaceComposeVar(yaml, "MC_TYPE", "TYPE", typeUpper);
                 yaml = ReplaceComposeVar(yaml, "MC_VERSION", "VERSION", settings.Version.Trim());
+
+                // Platform-specific Docker environment variables
+                if (typeUpper == "PAPER")
+                {
+                    if (Regex.IsMatch(yaml, @"PAPER_CHANNEL\s*:"))
+                    {
+                        yaml = ReplaceComposeVar(yaml, "MC_PAPER_CHANNEL", "PAPER_CHANNEL", channel);
+                    }
+                    else if (Regex.IsMatch(yaml, @"(?m)^([ \t]*)VERSION\s*:.*$"))
+                    {
+                        yaml = Regex.Replace(
+                            yaml,
+                            @"(?m)^([ \t]*)(VERSION\s*:.*)$",
+                            "${1}${2}" + eol + "${1}PAPER_CHANNEL: \"${MC_PAPER_CHANNEL:-" + channel + "}\""
+                        );
+                    }
+                    yaml = UpsertOptionalComposeEnv(yaml, "MC_FABRIC_LOADER_VERSION", "FABRIC_LOADER_VERSION", "", eol);
+                    yaml = UpsertOptionalComposeEnv(yaml, "MC_FORGE_VERSION", "FORGE_VERSION", "", eol);
+                }
+                else if (typeUpper == "FABRIC")
+                {
+                    yaml = UpsertOptionalComposeEnv(yaml, "MC_PAPER_CHANNEL", "PAPER_CHANNEL", "", eol);
+                    yaml = UpsertOptionalComposeEnv(yaml, "MC_FABRIC_LOADER_VERSION", "FABRIC_LOADER_VERSION", fabricLoader, eol);
+                    yaml = UpsertOptionalComposeEnv(yaml, "MC_FORGE_VERSION", "FORGE_VERSION", "", eol);
+                }
+                else if (typeUpper == "FORGE")
+                {
+                    yaml = UpsertOptionalComposeEnv(yaml, "MC_PAPER_CHANNEL", "PAPER_CHANNEL", "", eol);
+                    yaml = UpsertOptionalComposeEnv(yaml, "MC_FABRIC_LOADER_VERSION", "FABRIC_LOADER_VERSION", "", eol);
+                    yaml = UpsertOptionalComposeEnv(yaml, "MC_FORGE_VERSION", "FORGE_VERSION", forgeVer, eol);
+                }
+                else
+                {
+                    yaml = UpsertOptionalComposeEnv(yaml, "MC_PAPER_CHANNEL", "PAPER_CHANNEL", "", eol);
+                    yaml = UpsertOptionalComposeEnv(yaml, "MC_FABRIC_LOADER_VERSION", "FABRIC_LOADER_VERSION", "", eol);
+                    yaml = UpsertOptionalComposeEnv(yaml, "MC_FORGE_VERSION", "FORGE_VERSION", "", eol);
+                }
+
                 yaml = ReplaceComposeVar(yaml, "MC_ONLINE_MODE", "ONLINE_MODE", settings.OnlineMode.Trim());
-                File.WriteAllText(DockerComposeFile, yaml, Encoding.UTF8);
+                File.WriteAllText(DockerComposeFile, yaml, new UTF8Encoding(false));
             }
 
             if (File.Exists(EnvFile))
@@ -854,8 +1039,9 @@ namespace MineSyncApp.Core
                 string[] lines = raw.Split(new string[] { "\r\n", "\n" }, StringSplitOptions.None);
                 Dictionary<string, string> updates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 updates["MC_MEMORY"] = settings.Memory.Trim();
-                updates["MC_TYPE"] = settings.Type.Trim();
+                updates["MC_TYPE"] = typeUpper;
                 updates["MC_VERSION"] = settings.Version.Trim();
+                updates["MC_PAPER_CHANNEL"] = channel;
                 updates["MC_ONLINE_MODE"] = settings.OnlineMode.Trim();
 
                 List<string> nextLines = new List<string>();
@@ -957,6 +1143,482 @@ namespace MineSyncApp.Core
 
             Directory.CreateDirectory(Path.GetDirectoryName(PaperGlobalConfigFile));
             File.WriteAllText(PaperGlobalConfigFile, raw, new UTF8Encoding(false));
+        }
+
+        public string DetectInstalledWorldVersion()
+        {
+            try
+            {
+                if (!Directory.Exists(DadosMineDir)) return "";
+                string[] paperJars = Directory.GetFiles(DadosMineDir, "paper-*.jar");
+                string best = "";
+                foreach (string jar in paperJars)
+                {
+                    string name = Path.GetFileNameWithoutExtension(jar);
+                    Match m = Regex.Match(name, @"^paper-([0-9]+(?:\.[0-9]+)+(?:-(?:rc|pre)-?[0-9]+)?)-\d+$", RegexOptions.IgnoreCase);
+                    if (m.Success)
+                    {
+                        string v = m.Groups[1].Value;
+                        if (string.IsNullOrEmpty(best) || CompareVersionStrings(v, best) > 0) best = v;
+                    }
+                }
+                if (!string.IsNullOrEmpty(best)) return best;
+
+                string[] fabricJars = Directory.GetFiles(DadosMineDir, "fabric-server-mc.*.jar");
+                foreach (string jar in fabricJars)
+                {
+                    string name = Path.GetFileNameWithoutExtension(jar);
+                    Match m = Regex.Match(name, @"mc\.([0-9]+(?:\.[0-9]+)+(?:-(?:rc|pre)-?[0-9]+)?)-", RegexOptions.IgnoreCase);
+                    if (m.Success)
+                    {
+                        string v = m.Groups[1].Value;
+                        if (string.IsNullOrEmpty(best) || CompareVersionStrings(v, best) > 0) best = v;
+                    }
+                }
+                if (!string.IsNullOrEmpty(best)) return best;
+
+                string[] forgeJars = Directory.GetFiles(DadosMineDir, "forge-*.jar");
+                foreach (string jar in forgeJars)
+                {
+                    string name = Path.GetFileNameWithoutExtension(jar);
+                    Match m = Regex.Match(name, @"^forge-([0-9]+(?:\.[0-9]+)+)-", RegexOptions.IgnoreCase);
+                    if (m.Success)
+                    {
+                        string v = m.Groups[1].Value;
+                        if (string.IsNullOrEmpty(best) || CompareVersionStrings(v, best) > 0) best = v;
+                    }
+                }
+                if (!string.IsNullOrEmpty(best)) return best;
+
+                string[] vanillaJars = Directory.GetFiles(DadosMineDir, "minecraft_server.*.jar");
+                foreach (string jar in vanillaJars)
+                {
+                    string name = Path.GetFileNameWithoutExtension(jar);
+                    Match m = Regex.Match(name, @"^minecraft_server\.(.+)$", RegexOptions.IgnoreCase);
+                    if (m.Success)
+                    {
+                        string v = m.Groups[1].Value;
+                        if (string.IsNullOrEmpty(best) || CompareVersionStrings(v, best) > 0) best = v;
+                    }
+                }
+                return best;
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        public static int CompareVersionStrings(string a, string b)
+        {
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return 0;
+            Match ma = Regex.Match(a, @"^(\d+)(?:\.(\d+))?(?:\.(\d+))?");
+            Match mb = Regex.Match(b, @"^(\d+)(?:\.(\d+))?(?:\.(\d+))?");
+            if (!ma.Success || !mb.Success) return 0;
+
+            for (int i = 1; i <= 3; i++)
+            {
+                int va = ma.Groups[i].Success ? int.Parse(ma.Groups[i].Value) : 0;
+                int vb = mb.Groups[i].Success ? int.Parse(mb.Groups[i].Value) : 0;
+                if (va != vb) return va.CompareTo(vb);
+            }
+            bool aPre = a.Contains("-");
+            bool bPre = b.Contains("-");
+            if (aPre != bPre) return aPre ? -1 : 1;
+            return string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string HttpGetJson(string url, int timeoutMs)
+        {
+            try
+            {
+                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls;
+            }
+            catch
+            {
+            }
+
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+            req.Method = "GET";
+            req.UserAgent = "MineSyncPro/2.0";
+            req.Timeout = timeoutMs;
+            req.ReadWriteTimeout = timeoutMs;
+            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+            using (Stream stream = resp.GetResponseStream())
+            using (StreamReader sr = new StreamReader(stream, Encoding.UTF8))
+            {
+                return sr.ReadToEnd();
+            }
+        }
+
+        public static Task<bool> HasStablePaperBuildAsync(string version)
+        {
+            return Task.Run(delegate()
+            {
+                if (string.IsNullOrWhiteSpace(version) || string.Equals(version, "latest", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+                try
+                {
+                    string url = "https://fill.papermc.io/v3/projects/paper/versions/" + Uri.EscapeDataString(version.Trim()) + "/builds";
+                    string json = HttpGetJson(url, 6000);
+                    JavaScriptSerializer ser = new JavaScriptSerializer();
+                    ser.MaxJsonLength = 8 * 1024 * 1024;
+                    object[] builds = ser.DeserializeObject(json) as object[];
+                    if (builds == null) return false;
+                    foreach (object bObj in builds)
+                    {
+                        Dictionary<string, object> b = bObj as Dictionary<string, object>;
+                        object chObj;
+                        if (b != null && b.TryGetValue("channel", out chObj) && chObj != null)
+                        {
+                            string ch = Convert.ToString(chObj).Trim().ToUpperInvariant();
+                            if (ch == "STABLE" || ch == "DEFAULT")
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                }
+                return false;
+            });
+        }
+
+        public static Task<List<MinecraftVersionOption>> FetchAvailableVersionsAsync(string serverType, bool includeExperimental)
+        {
+            return Task.Run(delegate()
+            {
+                List<MinecraftVersionOption> list = new List<MinecraftVersionOption>();
+                string typeUpper = (serverType ?? "PAPER").Trim().ToUpperInvariant();
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                ser.MaxJsonLength = 16 * 1024 * 1024;
+
+                if (typeUpper == "PAPER")
+                {
+                    MinecraftVersionOption latestStable = new MinecraftVersionOption();
+                    latestStable.Version = "latest";
+                    latestStable.Channel = "default";
+                    latestStable.Badge = "Estável (Auto)";
+                    latestStable.Details = "Sempre usa a última versão estável oficial do Paper";
+                    latestStable.IsExperimental = false;
+                    list.Add(latestStable);
+
+                    if (includeExperimental)
+                    {
+                        MinecraftVersionOption latestExp = new MinecraftVersionOption();
+                        latestExp.Version = "latest";
+                        latestExp.Channel = "experimental";
+                        latestExp.Badge = "Experimental (Auto)";
+                        latestExp.Details = "Sempre usa a versão mais nova do Paper (incluindo Alpha/Experimental)";
+                        latestExp.IsExperimental = true;
+                        list.Add(latestExp);
+                    }
+
+                    try
+                    {
+                        string json = HttpGetJson("https://fill.papermc.io/v3/projects/paper", 8000);
+                        Dictionary<string, object> root = ser.DeserializeObject(json) as Dictionary<string, object>;
+                        object versionsObj;
+                        Dictionary<string, object> versionGroups = (root != null && root.TryGetValue("versions", out versionsObj))
+                            ? (versionsObj as Dictionary<string, object>)
+                            : null;
+
+                        if (versionGroups != null)
+                        {
+                            List<string> rawVersions = new List<string>();
+                            foreach (KeyValuePair<string, object> grp in versionGroups)
+                            {
+                                object[] arr = grp.Value as object[];
+                                if (arr == null) continue;
+                                foreach (object item in arr)
+                                {
+                                    string v = Convert.ToString(item);
+                                    if (!string.IsNullOrWhiteSpace(v)) rawVersions.Add(v.Trim());
+                                }
+                            }
+
+                            int checkedMajorCount = 0;
+                            foreach (string v in rawVersions)
+                            {
+                                if (list.Count >= 35) break;
+                                bool isPre = v.IndexOf("-rc", StringComparison.OrdinalIgnoreCase) >= 0
+                                    || v.IndexOf("-pre", StringComparison.OrdinalIgnoreCase) >= 0;
+                                if (isPre && !includeExperimental) continue;
+
+                                MinecraftVersionOption opt = new MinecraftVersionOption();
+                                opt.Version = v;
+
+                                if (isPre)
+                                {
+                                    opt.Channel = "experimental";
+                                    opt.Badge = "Experimental (RC/Pre)";
+                                    opt.Details = "Release Candidate / Pré-lançamento do Paper";
+                                    opt.IsExperimental = true;
+                                    list.Add(opt);
+                                    continue;
+                                }
+
+                                if (checkedMajorCount < 3)
+                                {
+                                    checkedMajorCount++;
+                                    try
+                                    {
+                                        string bUrl = "https://fill.papermc.io/v3/projects/paper/versions/" + Uri.EscapeDataString(v) + "/builds";
+                                        string bJson = HttpGetJson(bUrl, 5000);
+                                        object[] builds = ser.DeserializeObject(bJson) as object[];
+                                        if (builds != null && builds.Length > 0)
+                                        {
+                                            Dictionary<string, object> top = builds[0] as Dictionary<string, object>;
+                                            object chObj, idObj;
+                                            string ch = (top != null && top.TryGetValue("channel", out chObj)) ? Convert.ToString(chObj).ToUpperInvariant() : "STABLE";
+                                            string bid = (top != null && top.TryGetValue("id", out idObj)) ? Convert.ToString(idObj) : "";
+                                            bool isStable = (ch == "STABLE" || ch == "DEFAULT");
+                                            if (!isStable)
+                                            {
+                                                if (!includeExperimental) continue;
+                                                opt.Channel = "experimental";
+                                                opt.Badge = "Experimental (" + ch + ")";
+                                                opt.Details = string.Format("Build #{0} ({1}) — migra automático p/ Estável quando sair a release", bid, ch);
+                                                opt.IsExperimental = true;
+                                            }
+                                            else
+                                            {
+                                                opt.Channel = "default";
+                                                opt.Badge = "Estável";
+                                                opt.Details = string.Format("Release oficial do Paper (Build #{0})", bid);
+                                                opt.IsExperimental = false;
+                                            }
+                                            list.Add(opt);
+                                            continue;
+                                        }
+                                    }
+                                    catch
+                                    {
+                                    }
+                                }
+
+                                opt.Channel = "default";
+                                opt.Badge = "Estável";
+                                opt.Details = "Release oficial do Paper";
+                                opt.IsExperimental = false;
+                                list.Add(opt);
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // Offline fallback
+                        MinecraftVersionOption fb264 = new MinecraftVersionOption();
+                        fb264.Version = "26.4";
+                        fb264.Channel = "experimental";
+                        fb264.Badge = "Experimental";
+                        fb264.Details = "Modo offline — versão recente";
+                        fb264.IsExperimental = true;
+                        if (includeExperimental) list.Add(fb264);
+
+                        MinecraftVersionOption fb263 = new MinecraftVersionOption();
+                        fb263.Version = "26.3";
+                        fb263.Channel = "default";
+                        fb263.Badge = "Estável";
+                        fb263.Details = "Modo offline — release estável";
+                        list.Add(fb263);
+                    }
+                }
+                else if (typeUpper == "FABRIC")
+                {
+                    MinecraftVersionOption latestFab = new MinecraftVersionOption();
+                    latestFab.Version = "latest";
+                    latestFab.Channel = "default";
+                    latestFab.Badge = "Estável (Auto)";
+                    latestFab.Details = "Sempre usa a última release estável suportada pelo Fabric";
+                    list.Add(latestFab);
+
+                    try
+                    {
+                        string json = HttpGetJson("https://meta.fabricmc.net/v2/versions/game", 8000);
+                        object[] versions = ser.DeserializeObject(json) as object[];
+                        if (versions != null)
+                        {
+                            foreach (object vObj in versions)
+                            {
+                                if (list.Count >= 40) break;
+                                Dictionary<string, object> d = vObj as Dictionary<string, object>;
+                                if (d == null) continue;
+                                object verObj, stObj;
+                                string ver = d.TryGetValue("version", out verObj) ? Convert.ToString(verObj) : "";
+                                bool isStable = d.TryGetValue("stable", out stObj) && Convert.ToBoolean(stObj);
+                                if (string.IsNullOrEmpty(ver)) continue;
+                                if (!isStable && !includeExperimental) continue;
+
+                                string javaHint = RecommendJavaTagForVersion(ver);
+                                string javaNote = javaHint == "latest" ? "Java 25" : javaHint.ToUpperInvariant();
+
+                                MinecraftVersionOption opt = new MinecraftVersionOption();
+                                opt.Version = ver;
+                                opt.Channel = isStable ? "default" : "experimental";
+                                opt.Badge = isStable ? "Estável (Fabric)" : "Experimental (RC/Snap)";
+                                opt.Details = isStable
+                                    ? string.Format("Compatível com Fabric Loader • Imagem {0}", javaNote)
+                                    : string.Format("Snapshot / RC suportada pelo Fabric • Imagem {0}", javaNote);
+                                opt.IsExperimental = !isStable;
+                                list.Add(opt);
+                            }
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+                else if (typeUpper == "FORGE")
+                {
+                    MinecraftVersionOption latestForge = new MinecraftVersionOption();
+                    latestForge.Version = "latest";
+                    latestForge.Channel = "default";
+                    latestForge.Badge = "Estável (Auto)";
+                    latestForge.Details = "Usa a versão mais recente compatível com Forge";
+                    list.Add(latestForge);
+
+                    try
+                    {
+                        string json = HttpGetJson("https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json", 8000);
+                        Dictionary<string, object> root = ser.DeserializeObject(json) as Dictionary<string, object>;
+                        object promosObj;
+                        Dictionary<string, object> promos = (root != null && root.TryGetValue("promos", out promosObj))
+                            ? (promosObj as Dictionary<string, object>)
+                            : null;
+
+                        if (promos != null)
+                        {
+                            Dictionary<string, string> recommendedMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                            Dictionary<string, string> latestMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                            List<string> mcVersions = new List<string>();
+
+                            foreach (KeyValuePair<string, object> kv in promos)
+                            {
+                                string key = kv.Key ?? "";
+                                string build = Convert.ToString(kv.Value);
+                                if (key.EndsWith("-recommended", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    string mcVer = key.Substring(0, key.Length - "-recommended".Length);
+                                    recommendedMap[mcVer] = build;
+                                    if (!mcVersions.Contains(mcVer)) mcVersions.Add(mcVer);
+                                }
+                                else if (key.EndsWith("-latest", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    string mcVer = key.Substring(0, key.Length - "-latest".Length);
+                                    latestMap[mcVer] = build;
+                                    if (!mcVersions.Contains(mcVer)) mcVersions.Add(mcVer);
+                                }
+                            }
+
+                            mcVersions.Reverse();
+                            foreach (string mcVer in mcVersions)
+                            {
+                                if (list.Count >= 40) break;
+                                string recBuild;
+                                string latBuild;
+                                bool hasRec = recommendedMap.TryGetValue(mcVer, out recBuild);
+                                bool hasLat = latestMap.TryGetValue(mcVer, out latBuild);
+                                if (!hasRec && !includeExperimental) continue;
+
+                                string javaHint = RecommendJavaTagForVersion(mcVer);
+                                string javaNote = javaHint == "latest" ? "Java 25" : javaHint.ToUpperInvariant();
+
+                                MinecraftVersionOption opt = new MinecraftVersionOption();
+                                opt.Version = mcVer;
+                                if (hasRec)
+                                {
+                                    opt.Channel = "default";
+                                    opt.Badge = "Estável (Recommended)";
+                                    opt.Details = string.Format("Forge {0} (Recomendada) • Imagem {1}", recBuild, javaNote);
+                                    opt.IsExperimental = false;
+                                }
+                                else
+                                {
+                                    opt.Channel = "experimental";
+                                    opt.Badge = "Experimental (Latest)";
+                                    opt.Details = string.Format("Forge {0} (Apenas Latest/Testes) • Imagem {1}", hasLat ? latBuild : "", javaNote);
+                                    opt.IsExperimental = true;
+                                }
+                                list.Add(opt);
+                            }
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+                else
+                {
+                    MinecraftVersionOption latestRel = new MinecraftVersionOption();
+                    latestRel.Version = "latest";
+                    latestRel.Channel = "default";
+                    latestRel.Badge = "Estável (Auto)";
+                    latestRel.Details = "Sempre usa a última release oficial da Mojang (Vanilla)";
+                    list.Add(latestRel);
+
+                    if (includeExperimental)
+                    {
+                        MinecraftVersionOption latestSnap = new MinecraftVersionOption();
+                        latestSnap.Version = "SNAPSHOT";
+                        latestSnap.Channel = "experimental";
+                        latestSnap.Badge = "Experimental (Snapshot)";
+                        latestSnap.Details = "Sempre usa a última snapshot experimental da Mojang";
+                        latestSnap.IsExperimental = true;
+                        list.Add(latestSnap);
+                    }
+
+                    try
+                    {
+                        string json = HttpGetJson("https://launchermeta.mojang.com/mc/game/version_manifest_v2.json", 8000);
+                        Dictionary<string, object> root = ser.DeserializeObject(json) as Dictionary<string, object>;
+                        object versionsObj;
+                        object[] versions = (root != null && root.TryGetValue("versions", out versionsObj))
+                            ? (versionsObj as object[])
+                            : null;
+
+                        if (versions != null)
+                        {
+                            foreach (object vObj in versions)
+                            {
+                                if (list.Count >= 40) break;
+                                Dictionary<string, object> d = vObj as Dictionary<string, object>;
+                                if (d == null) continue;
+                                object idObj, typeObj;
+                                string id = d.TryGetValue("id", out idObj) ? Convert.ToString(idObj) : "";
+                                string vType = d.TryGetValue("type", out typeObj) ? Convert.ToString(typeObj) : "";
+                                if (string.IsNullOrEmpty(id)) continue;
+
+                                bool isRelease = string.Equals(vType, "release", StringComparison.OrdinalIgnoreCase);
+                                if (!isRelease && !includeExperimental) continue;
+                                if (!isRelease && !string.Equals(vType, "snapshot", StringComparison.OrdinalIgnoreCase)) continue;
+
+                                string javaHint = RecommendJavaTagForVersion(id);
+                                string javaNote = javaHint == "latest" ? "Java 25" : javaHint.ToUpperInvariant();
+
+                                MinecraftVersionOption opt = new MinecraftVersionOption();
+                                opt.Version = id;
+                                opt.Channel = isRelease ? "default" : "experimental";
+                                opt.Badge = isRelease ? "Estável (Vanilla)" : "Experimental (Snapshot)";
+                                opt.Details = isRelease
+                                    ? string.Format("Release oficial da Mojang • Imagem {0}", javaNote)
+                                    : string.Format("Snapshot de testes da Mojang • Imagem {0}", javaNote);
+                                opt.IsExperimental = !isRelease;
+                                list.Add(opt);
+                            }
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+
+                return list;
+            });
         }
     }
 }

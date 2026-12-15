@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using MineSyncApp.Core;
 
@@ -691,7 +694,65 @@ namespace MineSyncApp.UI
         public static readonly Color Rose = Color.FromArgb(225, 29, 72);
         public static readonly Color Crimson = Color.FromArgb(153, 27, 27);
 
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+        private static extern int AddFontResourceEx(string lpszFilename, uint fl, IntPtr pdv);
+
+        private const uint FrPrivate = 0x10;
+        private static readonly PrivateFontCollection BundledFonts = new PrivateFontCollection();
+        private static readonly Dictionary<string, FontFamily> BundledFamilies = LoadBundledFonts();
         private static readonly HashSet<string> InstalledFonts = LoadInstalledFonts();
+
+        private static Dictionary<string, FontFamily> LoadBundledFonts()
+        {
+            Dictionary<string, FontFamily> map = new Dictionary<string, FontFamily>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                string fontsDir = Path.Combine(ServerConfig.AppDataConfigDir, "fonts");
+                Directory.CreateDirectory(fontsDir);
+
+                Assembly asm = Assembly.GetExecutingAssembly();
+                string[] resources = new string[] { "NVIDIASans_Rg.ttf", "NVIDIASans_Md.ttf", "NVIDIASans_Bd.ttf" };
+                foreach (string resName in resources)
+                {
+                    try
+                    {
+                        string dstPath = Path.Combine(fontsDir, resName);
+                        using (Stream stream = asm.GetManifestResourceStream(resName))
+                        {
+                            if (stream != null)
+                            {
+                                bool needWrite = !File.Exists(dstPath) || new FileInfo(dstPath).Length != stream.Length;
+                                if (needWrite)
+                                {
+                                    using (FileStream fs = new FileStream(dstPath, FileMode.Create, FileAccess.Write, FileShare.Read))
+                                    {
+                                        stream.CopyTo(fs);
+                                    }
+                                }
+                            }
+                        }
+
+                        if (File.Exists(dstPath))
+                        {
+                            AddFontResourceEx(dstPath, FrPrivate, IntPtr.Zero);
+                            BundledFonts.AddFontFile(dstPath);
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+
+                foreach (FontFamily fam in BundledFonts.Families)
+                {
+                    map[fam.Name] = fam;
+                }
+            }
+            catch
+            {
+            }
+            return map;
+        }
 
         private static HashSet<string> LoadInstalledFonts()
         {
@@ -716,6 +777,18 @@ namespace MineSyncApp.UI
         {
             foreach (string name in preferred)
             {
+                FontFamily bundled;
+                if (BundledFamilies.TryGetValue(name, out bundled))
+                {
+                    try
+                    {
+                        FontStyle effStyle = bundled.IsStyleAvailable(style) ? style : FontStyle.Regular;
+                        return new Font(bundled, size, effStyle);
+                    }
+                    catch
+                    {
+                    }
+                }
                 if (InstalledFonts.Contains(name))
                 {
                     try
@@ -730,11 +803,11 @@ namespace MineSyncApp.UI
             return new Font(fallback, size, style);
         }
 
-        public static readonly Font FontBase = PickFont(new string[] { "Segoe UI Variable Text", "Bahnschrift", "Segoe UI" }, 9.5f, FontStyle.Regular, "Segoe UI");
-        public static readonly Font FontBold = PickFont(new string[] { "Segoe UI Variable Text Semibold", "Segoe UI Variable Text", "Segoe UI Semibold", "Segoe UI" }, 9.5f, FontStyle.Bold, "Segoe UI");
-        public static readonly Font FontTitle = PickFont(new string[] { "Segoe UI Variable Display Semib", "Segoe UI Variable Display", "Bahnschrift SemiBold", "Segoe UI" }, 12f, FontStyle.Bold, "Segoe UI");
-        public static readonly Font FontBrand = PickFont(new string[] { "Segoe UI Variable Display", "Bahnschrift SemiBold", "Segoe UI" }, 15f, FontStyle.Bold, "Segoe UI");
-        public static readonly Font FontSmall = PickFont(new string[] { "Segoe UI Variable Small", "Segoe UI Variable Text", "Segoe UI" }, 8.5f, FontStyle.Regular, "Segoe UI");
+        public static readonly Font FontBase = PickFont(new string[] { "NVIDIA Sans", "Segoe UI" }, 9.5f, FontStyle.Regular, "Segoe UI");
+        public static readonly Font FontBold = PickFont(new string[] { "NVIDIA Sans Medium", "NVIDIA Sans", "Segoe UI Semibold", "Segoe UI" }, 9.75f, FontStyle.Regular, "Segoe UI");
+        public static readonly Font FontTitle = PickFont(new string[] { "NVIDIA Sans", "Segoe UI" }, 12.25f, FontStyle.Bold, "Segoe UI");
+        public static readonly Font FontBrand = PickFont(new string[] { "NVIDIA Sans", "Segoe UI" }, 15.5f, FontStyle.Bold, "Segoe UI");
+        public static readonly Font FontSmall = PickFont(new string[] { "NVIDIA Sans", "Segoe UI" }, 8.75f, FontStyle.Regular, "Segoe UI");
         public static readonly Font FontMono = PickFont(new string[] { "Cascadia Mono", "Cascadia Code", "Ubuntu Sans Mono", "Consolas" }, 9.5f, FontStyle.Regular, "Consolas");
 
         [DllImport("dwmapi.dll")]
@@ -1249,6 +1322,258 @@ namespace MineSyncApp.UI
                 _timer.Dispose();
             }
             base.OnFormClosed(e);
+        }
+    }
+
+    public class VersionPickerForm : Form
+    {
+        private readonly string _serverType;
+        private readonly string _currentVersion;
+        private readonly string _currentChannel;
+        private readonly CheckBox _chkExperimental;
+        private readonly TextBox _txtSearch;
+        private readonly DataGridView _grid;
+        private readonly Label _lblStatus;
+        private readonly Button _btnApply;
+
+        private List<MinecraftVersionOption> _loadedOptions = new List<MinecraftVersionOption>();
+        private List<MinecraftVersionOption> _filteredOptions = new List<MinecraftVersionOption>();
+
+        public string SelectedVersion { get; private set; }
+        public string SelectedChannel { get; private set; }
+
+        public VersionPickerForm(string serverType, string currentVersion, string currentChannel)
+        {
+            _serverType = string.IsNullOrWhiteSpace(serverType) ? "PAPER" : serverType.Trim().ToUpperInvariant();
+            _currentVersion = string.IsNullOrWhiteSpace(currentVersion) ? "latest" : currentVersion.Trim();
+            _currentChannel = string.IsNullOrWhiteSpace(currentChannel) ? "default" : currentChannel.Trim().ToLowerInvariant();
+            SelectedVersion = _currentVersion;
+            SelectedChannel = _currentChannel;
+
+            this.Text = "Mudar Versão do Minecraft — MineSync Pro";
+            this.Size = new Size(880, 580);
+            this.MinimumSize = new Size(700, 480);
+            this.FormBorderStyle = FormBorderStyle.Sizable;
+            this.MaximizeBox = true;
+            this.MinimizeBox = false;
+            this.StartPosition = FormStartPosition.CenterParent;
+            this.BackColor = Theme.BgBase;
+            this.ForeColor = Theme.TextPrimary;
+            this.Font = Theme.FontBase;
+
+            Theme.ApplyDarkTitleBar(this);
+
+            TableLayoutPanel root = new TableLayoutPanel();
+            root.Dock = DockStyle.Fill;
+            root.Padding = new Padding(16);
+            root.ColumnCount = 1;
+            root.RowCount = 6;
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 36f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 24f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 36f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44f));
+
+            Panel header = new Panel();
+            header.Dock = DockStyle.Fill;
+            Label lblTitle = Theme.CreateLabel("Escolher Versão do Servidor (" + _serverType + ")", Theme.FontTitle, Theme.Emerald);
+            lblTitle.Location = new Point(0, 0);
+            string chanLabel = _currentChannel == "experimental" ? "Experimental" : "Estável";
+            Label lblSub = Theme.CreateLabel(
+                string.Format("Versão configurada agora: {0} ({1})", _currentVersion, chanLabel),
+                Theme.FontSmall,
+                Theme.TextMuted
+            );
+            lblSub.Location = new Point(0, 26);
+            header.Controls.Add(lblTitle);
+            header.Controls.Add(lblSub);
+
+            TableLayoutPanel filterRow = new TableLayoutPanel();
+            filterRow.Dock = DockStyle.Fill;
+            filterRow.Margin = new Padding(0);
+            filterRow.ColumnCount = 2;
+            filterRow.RowCount = 1;
+            filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58f));
+            filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42f));
+            filterRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            _chkExperimental = new CheckBox();
+            _chkExperimental.Text = "Incluir versões experimentais (Alpha / RC / Snapshots)";
+            _chkExperimental.UseMnemonic = false;
+            _chkExperimental.Checked = (_currentChannel == "experimental") || true;
+            _chkExperimental.ForeColor = Color.FromArgb(251, 191, 36);
+            _chkExperimental.Font = Theme.FontBold;
+            _chkExperimental.AutoSize = true;
+            _chkExperimental.Anchor = AnchorStyles.Left;
+            _chkExperimental.CheckedChanged += async delegate { await LoadVersionsAsync(); };
+
+            _txtSearch = Theme.CreateTextBox(false);
+            _txtSearch.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            Theme.SetPlaceholder(_txtSearch, "Filtrar versão (ex: 26.4, 26.3, 1.21)...");
+            _txtSearch.TextChanged += delegate { RenderGrid(); };
+
+            filterRow.Controls.Add(_chkExperimental, 0, 0);
+            filterRow.Controls.Add(_txtSearch, 1, 0);
+
+            _lblStatus = Theme.CreateLabel("Buscando versões disponíveis...", Theme.FontSmall, Theme.Cyan);
+            _lblStatus.Dock = DockStyle.Fill;
+            _lblStatus.TextAlign = ContentAlignment.MiddleLeft;
+
+            _grid = new DataGridView();
+            Theme.StyleDataGrid(_grid);
+            _grid.Dock = DockStyle.Fill;
+            _grid.Margin = new Padding(0, 4, 0, 6);
+            _grid.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
+            _grid.DefaultCellStyle.Padding = new Padding(4, 6, 4, 6);
+            _grid.RowTemplate.MinimumHeight = 34;
+            _grid.RowTemplate.Height = 34;
+            _grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells;
+            _grid.Columns.Add("Version", "Versão");
+            _grid.Columns.Add("Badge", "Canal / Status");
+            _grid.Columns.Add("Details", "Descrição");
+            _grid.Columns[0].FillWeight = 14f;
+            _grid.Columns[1].FillWeight = 22f;
+            _grid.Columns[2].FillWeight = 64f;
+            _grid.CellDoubleClick += delegate { ConfirmSelection(); };
+
+            string hintText = "Dica: a imagem Java compatível será ajustada automaticamente para a versão escolhida.";
+            if (_serverType == "PAPER")
+            {
+                hintText = "Dica Paper: se você escolher uma versão experimental (ex: 26.4), assim que sair a release estável oficial o MineSync Pro troca automaticamente para Estável.";
+            }
+            else if (_serverType == "FABRIC")
+            {
+                hintText = "Dica Fabric: lista direto da API oficial do Fabric Meta. A imagem Java compatível será ajustada automaticamente e os mods vão em dados_mine/mods.";
+            }
+            else if (_serverType == "FORGE")
+            {
+                hintText = "Dica Forge: 'Recommended' são estáveis e 'Latest' são experimentais. Versões 1.18–1.20.4 usam Java 17 automaticamente.";
+            }
+            else if (_serverType == "VANILLA")
+            {
+                hintText = "Dica Vanilla: lista direto da Mojang (Releases oficiais e Snapshots). A imagem Java compatível será ajustada automaticamente.";
+            }
+
+            Label lblHint = Theme.CreateLabel(hintText, Theme.FontSmall, Theme.TextMuted);
+            lblHint.AutoSize = false;
+            lblHint.Dock = DockStyle.Fill;
+            lblHint.TextAlign = ContentAlignment.MiddleLeft;
+
+            FlowLayoutPanel footer = new FlowLayoutPanel();
+            footer.Dock = DockStyle.Fill;
+            footer.FlowDirection = FlowDirection.RightToLeft;
+            footer.Margin = new Padding(0);
+            footer.Padding = new Padding(0, 6, 0, 0);
+
+            Button btnCancel = Theme.CreateButton("Cancelar", Theme.BgElevated, Theme.TextPrimary);
+            btnCancel.Size = new Size(110, 34);
+            btnCancel.Margin = new Padding(8, 0, 0, 0);
+            btnCancel.Click += delegate
+            {
+                this.DialogResult = DialogResult.Cancel;
+                this.Close();
+            };
+
+            _btnApply = Theme.CreateButton("Aplicar Versão", Theme.EmeraldDark, Color.White);
+            _btnApply.Size = new Size(155, 34);
+            _btnApply.Margin = new Padding(0);
+            _btnApply.Click += delegate { ConfirmSelection(); };
+
+            footer.Controls.Add(btnCancel);
+            footer.Controls.Add(_btnApply);
+
+            root.Controls.Add(header, 0, 0);
+            root.Controls.Add(filterRow, 0, 1);
+            root.Controls.Add(_lblStatus, 0, 2);
+            root.Controls.Add(_grid, 0, 3);
+            root.Controls.Add(lblHint, 0, 4);
+            root.Controls.Add(footer, 0, 5);
+
+            this.Controls.Add(root);
+            this.CancelButton = btnCancel;
+
+            this.Shown += async delegate
+            {
+                await LoadVersionsAsync();
+            };
+        }
+
+        private async Task LoadVersionsAsync()
+        {
+            _lblStatus.Text = "Consultando lista oficial de versões (" + _serverType + ")...";
+            _lblStatus.ForeColor = Theme.Cyan;
+            _btnApply.Enabled = false;
+            try
+            {
+                _loadedOptions = await ServerConfig.FetchAvailableVersionsAsync(_serverType, _chkExperimental.Checked);
+                _lblStatus.Text = string.Format("{0} versões carregadas — selecione uma abaixo e clique em Aplicar Versão.", _loadedOptions.Count);
+                _lblStatus.ForeColor = Theme.TextMuted;
+                RenderGrid();
+            }
+            catch (Exception ex)
+            {
+                _lblStatus.Text = "Erro ao buscar versões: " + ex.Message;
+                _lblStatus.ForeColor = Theme.Rose;
+            }
+            finally
+            {
+                _btnApply.Enabled = true;
+            }
+        }
+
+        private void RenderGrid()
+        {
+            string query = (_txtSearch.Text ?? "").Trim();
+            _filteredOptions = new List<MinecraftVersionOption>();
+            _grid.Rows.Clear();
+
+            int selectIdx = -1;
+            foreach (MinecraftVersionOption opt in _loadedOptions)
+            {
+                if (!string.IsNullOrEmpty(query))
+                {
+                    string combined = opt.Version + " " + opt.Badge + " " + opt.Details;
+                    if (combined.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                }
+
+                _filteredOptions.Add(opt);
+                int rowIdx = _grid.Rows.Add(opt.Version, opt.Badge, opt.Details);
+                DataGridViewCell badgeCell = _grid.Rows[rowIdx].Cells[1];
+                badgeCell.Style.ForeColor = opt.IsExperimental
+                    ? Color.FromArgb(251, 191, 36)
+                    : Theme.Emerald;
+
+                if (selectIdx < 0 &&
+                    string.Equals(opt.Version, _currentVersion, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(opt.Channel, _currentChannel, StringComparison.OrdinalIgnoreCase))
+                {
+                    selectIdx = rowIdx;
+                }
+            }
+
+            if (selectIdx >= 0 && selectIdx < _grid.Rows.Count)
+            {
+                _grid.ClearSelection();
+                _grid.Rows[selectIdx].Selected = true;
+            }
+            else if (_grid.Rows.Count > 0)
+            {
+                _grid.Rows[0].Selected = true;
+            }
+        }
+
+        private void ConfirmSelection()
+        {
+            if (_grid.SelectedRows.Count == 0) return;
+            int idx = _grid.SelectedRows[0].Index;
+            if (idx < 0 || idx >= _filteredOptions.Count) return;
+
+            MinecraftVersionOption chosen = _filteredOptions[idx];
+            SelectedVersion = chosen.Version;
+            SelectedChannel = chosen.Channel;
+            this.DialogResult = DialogResult.OK;
+            this.Close();
         }
     }
 }
