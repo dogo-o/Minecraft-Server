@@ -10,13 +10,13 @@ services:
     environment:
       EULA: "TRUE"
       TYPE: "${MC_TYPE:-PAPER}"
-      VERSION: "${MC_VERSION:-26.4}"
+      VERSION: "${MC_VERSION:-latest}"
       PAPER_CHANNEL: "${MC_PAPER_CHANNEL:-experimental}"
       MEMORY: "${MC_MEMORY:-2G}"
       ONLINE_MODE: "${MC_ONLINE_MODE:-TRUE}"
     volumes:
       - ./dados_mine:/data
-    restart: unless-stopped
+    restart: "no"
 
   playit:
     image: alpine:latest
@@ -35,7 +35,7 @@ services:
       cp /etc/playit/playit-linux-amd64 /usr/local/bin/playit &&
       chmod +x /usr/local/bin/playit &&
       /usr/local/bin/playit"
-    restart: unless-stopped
+    restart: "no"
 
 networks:
   rede_mine:

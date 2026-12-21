@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -96,6 +97,15 @@ namespace MineSyncApp.Core
 
     public class WorkflowEngine
     {
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll")]
+        private static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        private const int SwHide = 0;
+        private const int WmClose = 0x0010;
+
         private const string CloudFolder = "MinecraftSync";
         private readonly ServerConfig _config;
         private readonly PlayerAndBackupService _backupService;
@@ -497,7 +507,7 @@ namespace MineSyncApp.Core
                             {
                                 int eq = line.IndexOf('=');
                                 if (eq <= 0) continue;
-                                string k = line.Substring(0, eq).Trim().ToUpperInvariant();
+                                string k = line.Substring(0, eq).Trim('\uFEFF', ' ', '\t').ToUpperInvariant();
                                 string v = line.Substring(eq + 1).Trim();
                                 if (k == "HOST") info.LockHost = v;
                                 else if (k == "USER") info.LockUser = v;
@@ -606,6 +616,69 @@ namespace MineSyncApp.Core
             return list;
         }
 
+        private static void EnsureDockerSilentStartupSetting()
+        {
+            try
+            {
+                string settingsPath = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "Docker",
+                    "settings-store.json"
+                );
+                if (!File.Exists(settingsPath)) return;
+
+                string raw = File.ReadAllText(settingsPath, Encoding.UTF8);
+                if (Regex.IsMatch(raw, @"""OpenUIOnStartupDisabled""\s*:\s*true", RegexOptions.IgnoreCase))
+                {
+                    return;
+                }
+
+                string updated;
+                if (Regex.IsMatch(raw, @"""OpenUIOnStartupDisabled""\s*:\s*false", RegexOptions.IgnoreCase))
+                {
+                    updated = Regex.Replace(raw, @"(""OpenUIOnStartupDisabled""\s*:\s*)false", "${1}true", RegexOptions.IgnoreCase);
+                }
+                else
+                {
+                    int idx = raw.IndexOf('{');
+                    if (idx < 0) return;
+                    updated = raw.Substring(0, idx + 1) + "\r\n  \"OpenUIOnStartupDisabled\": true," + raw.Substring(idx + 1);
+                }
+                File.WriteAllText(settingsPath, updated, new UTF8Encoding(false));
+            }
+            catch
+            {
+            }
+        }
+
+        private static void HideDockerDesktopWindow()
+        {
+            try
+            {
+                Process[] procs = Process.GetProcessesByName("Docker Desktop");
+                foreach (Process p in procs)
+                {
+                    try
+                    {
+                        IntPtr hwnd = p.MainWindowHandle;
+                        if (hwnd != IntPtr.Zero)
+                        {
+                            ShowWindow(hwnd, SwHide);
+                            PostMessage(hwnd, WmClose, IntPtr.Zero, IntPtr.Zero);
+                        }
+                    }
+                    catch { }
+                    finally
+                    {
+                        try { p.Dispose(); } catch { }
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+
         private async Task EnsureDockerRunningAsync()
         {
             ProcessRunResult check = await RunProcessAsync("docker", "info", 5000, false).ConfigureAwait(false);
@@ -621,21 +694,37 @@ namespace MineSyncApp.Core
                 throw new InvalidOperationException("Docker Desktop não foi encontrado nos caminhos padrão. Abra o Docker Desktop manualmente.");
             }
 
-            Log("Docker fechado. Iniciando Docker Desktop...", "info");
-            Process.Start(dockerExe);
+            EnsureDockerSilentStartupSetting();
+            Log("Docker fechado. Iniciando motor do Docker em segundo plano (sem janela)...", "info");
+
+            ProcessRunResult cliStart = await RunProcessAsync("docker", "desktop start --detach", 15000, false).ConfigureAwait(false);
+            if (!cliStart.Ok)
+            {
+                ProcessStartInfo psi = new ProcessStartInfo(dockerExe);
+                psi.WindowStyle = ProcessWindowStyle.Hidden;
+                psi.UseShellExecute = true;
+                Process.Start(psi);
+            }
 
             int elapsed = 0;
             while (elapsed < 120000)
             {
-                await Task.Delay(4000).ConfigureAwait(false);
-                elapsed += 4000;
+                HideDockerDesktopWindow();
+                await Task.Delay(2500).ConfigureAwait(false);
+                elapsed += 2500;
+                HideDockerDesktopWindow();
+
                 ProcessRunResult ping = await RunProcessAsync("docker", "info", 5000, false).ConfigureAwait(false);
                 if (ping.Ok)
                 {
-                    Log("Motor do Docker carregado com sucesso!", "success");
+                    HideDockerDesktopWindow();
+                    Log("Motor do Docker carregado em segundo plano com sucesso!", "success");
                     return;
                 }
-                Log("Aguardando motor do Docker carregar...", "info");
+                if (elapsed % 5000 == 0)
+                {
+                    Log("Aguardando motor do Docker carregar em segundo plano...", "info");
+                }
             }
 
             throw new TimeoutException("Tempo esgotado aguardando o Docker Desktop inicializar (120s).");
@@ -656,10 +745,7 @@ namespace MineSyncApp.Core
                 }
                 Log("Google Drive autenticado com sucesso.", "success");
 
-                Step(2, 6, "Verificando motor do Docker");
-                await EnsureDockerRunningAsync().ConfigureAwait(false);
-
-                Step(3, 6, "Checando trava na nuvem e conflito de mapa");
+                Step(2, 6, "Checando trava na nuvem e conflito de mapa");
                 if (cloud.Locked && !ignoreLock)
                 {
                     string owner = !string.IsNullOrEmpty(cloud.LockHost)
@@ -681,6 +767,9 @@ namespace MineSyncApp.Core
                     keepLocal = (choice == MapConflictResolution.KeepLocal);
                 }
 
+                Step(3, 6, "Iniciando motor do Docker em segundo plano");
+                await EnsureDockerRunningAsync().ConfigureAwait(false);
+
                 Step(4, 6, "Limpando containers fantasmas e gravando trava lock.txt");
                 await RunProcessAsync("docker", "compose down", 30000, true).ConfigureAwait(false);
 
@@ -690,7 +779,7 @@ namespace MineSyncApp.Core
                     Environment.UserName,
                     DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
                 );
-                File.WriteAllText(_config.LockFile, lockBody, Encoding.UTF8);
+                File.WriteAllText(_config.LockFile, lockBody, new UTF8Encoding(false));
 
                 string cloudBase = cloud.Remote + ":" + CloudFolder;
                 ProcessRunResult lockUp = await RunRcloneAsync(string.Format("copyto \"{0}\" \"{1}/lock.txt\"", _config.LockFile, cloudBase), 20000, true).ConfigureAwait(false);
