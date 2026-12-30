@@ -117,6 +117,7 @@ namespace MineSyncApp.UI
 
         // Players Tab Controls
         private Label _lblPlayersSummary;
+        private readonly List<AwardCardPanel> _awardCards = new List<AwardCardPanel>();
         private DataGridView _gridPlayers;
         private ComboBox _cbGamemodeSelect;
 
@@ -495,25 +496,44 @@ namespace MineSyncApp.UI
 
         private void BuildLayout()
         {
-            // Sidebar
-            _sidebarPanel = new Panel();
+            // Sidebar (Minecraft Obsidian texture)
+            _sidebarPanel = new MinecraftSurfacePanel(MinecraftTextures.ObsidianSidebar, false);
             _sidebarPanel.Dock = DockStyle.Left;
             _sidebarPanel.Width = 220;
             _sidebarPanel.BackColor = Theme.BgSidebar;
             _sidebarPanel.Padding = new Padding(12);
+            _sidebarPanel.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (Pen borderPen = new Pen(Color.FromArgb(10, 11, 13), 2))
+                {
+                    e.Graphics.DrawLine(borderPen, _sidebarPanel.Width - 1, 0, _sidebarPanel.Width - 1, _sidebarPanel.Height);
+                }
+                using (Pen bevelPen = new Pen(Color.FromArgb(60, 66, 76), 1))
+                {
+                    e.Graphics.DrawLine(bevelPen, _sidebarPanel.Width - 3, 0, _sidebarPanel.Width - 3, _sidebarPanel.Height);
+                }
+            };
 
-            Label lblBrand = Theme.CreateLabel("MineSync PRO", Theme.FontBrand, Theme.Emerald);
-            lblBrand.Location = new Point(14, 16);
+            ShadowLabel lblBrand = new ShadowLabel();
+            lblBrand.Text = "MineSync PRO";
+            lblBrand.Font = Theme.FontBrand;
+            lblBrand.ForeColor = Theme.Emerald;
+            lblBrand.AutoSize = true;
+            lblBrand.Location = new Point(14, 15);
 
-            Label lblBrandSub = Theme.CreateLabel("Servidor Descentralizado", Theme.FontSmall, Theme.TextMuted);
-            lblBrandSub.Location = new Point(15, 43);
+            ShadowLabel lblBrandSub = new ShadowLabel();
+            lblBrandSub.Text = "Servidor Minecraft";
+            lblBrandSub.Font = Theme.FontSmall;
+            lblBrandSub.ForeColor = Theme.Gold;
+            lblBrandSub.AutoSize = true;
+            lblBrandSub.Location = new Point(15, 44);
 
             _sidebarPanel.Controls.Add(lblBrand);
             _sidebarPanel.Controls.Add(lblBrandSub);
 
             AddNavButton("dashboard", "Dashboard", 82);
             AddNavButton("console", "Console & RCON", 126);
-            AddNavButton("players", "Jogadores", 170);
+            AddNavButton("players", "Jogadores & Prêmios", 170);
             AddNavButton("backups", "Backups & Nuvem", 214);
             AddNavButton("history", "Histórico", 258);
             AddNavButton("config", "Configurações", 302);
@@ -522,7 +542,7 @@ namespace MineSyncApp.UI
             Panel sideFooter = new Panel();
             sideFooter.Dock = DockStyle.Bottom;
             sideFooter.Height = 172;
-            sideFooter.BackColor = Theme.BgSidebar;
+            sideFooter.BackColor = Color.Transparent;
 
             _lblDockerSide = Theme.CreateLabel("Docker: Verificando...", Theme.FontSmall, Theme.TextMuted);
             _lblDockerSide.Location = new Point(6, 6);
@@ -530,7 +550,7 @@ namespace MineSyncApp.UI
             _lblDriveSide = Theme.CreateLabel("Google Drive: Verificando...", Theme.FontSmall, Theme.TextMuted);
             _lblDriveSide.Location = new Point(6, 28);
 
-            Label lblAppVer = Theme.CreateLabel("Aplicativo Nativo v2.0", Theme.FontSmall, Theme.TextDim);
+            Label lblAppVer = Theme.CreateLabel("Minecraft Edition v2.1", Theme.FontSmall, Theme.TextDim);
             lblAppVer.Location = new Point(6, 52);
 
             _btnChangeVersionSide = Theme.CreateButton("Versão: ...", Theme.BgElevated, Theme.Cyan);
@@ -552,45 +572,73 @@ namespace MineSyncApp.UI
             sideFooter.Controls.Add(btnExitSide);
             _sidebarPanel.Controls.Add(sideFooter);
 
-            // Top Header (Simple Panel with explicit Padding keeps pills vertically centered and unclipped)
-            Panel topBar = new Panel();
+            // Top Header (Authentic FezzyCraft Grass + Dirt Minecraft Banner!)
+            MinecraftSurfacePanel topBar = new MinecraftSurfacePanel(MinecraftTextures.GrassDirtBanner, true);
             topBar.Dock = DockStyle.Top;
-            topBar.Height = 68;
-            topBar.BackColor = Theme.BgSidebar;
-            topBar.Padding = new Padding(14, 16, 14, 16);
-            topBar.Paint += delegate(object s, PaintEventArgs e)
-            {
-                e.Graphics.DrawLine(new Pen(Theme.Border), 0, topBar.Height - 1, topBar.Width, topBar.Height - 1);
-            };
+            topBar.Height = 72;
+            topBar.Padding = new Padding(14, 14, 14, 12);
 
             Panel statusPanel = new Panel();
             statusPanel.Dock = DockStyle.Fill;
+            statusPanel.BackColor = Color.Transparent;
+
+            Panel statusBox = new Panel();
+            statusBox.BackColor = Color.FromArgb(205, 13, 15, 18);
+            statusBox.Location = new Point(0, 0);
+            statusBox.Size = new Size(340, 44);
+            statusBox.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            statusBox.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (Pen outer = new Pen(Color.FromArgb(8, 9, 11), 1))
+                {
+                    e.Graphics.DrawRectangle(outer, 0, 0, statusBox.Width - 1, statusBox.Height - 1);
+                }
+                using (Pen inner = new Pen(Color.FromArgb(78, 84, 96), 1))
+                {
+                    e.Graphics.DrawRectangle(inner, 1, 1, statusBox.Width - 3, statusBox.Height - 3);
+                }
+            };
 
             _statusDot = new Panel();
             _statusDot.Size = new Size(12, 12);
-            _statusDot.Location = new Point(4, 12);
+            _statusDot.Location = new Point(12, 16);
             _statusDot.BackColor = Theme.Rose;
 
-            _lblHeaderStatus = Theme.CreateLabel("Checando infraestrutura...", Theme.FontBold, Theme.TextPrimary);
-            _lblHeaderStatus.Location = new Point(24, 0);
+            _lblHeaderStatus = new ShadowLabel();
+            _lblHeaderStatus.Text = "Checando infraestrutura...";
+            _lblHeaderStatus.Font = Theme.FontBold;
+            _lblHeaderStatus.ForeColor = Theme.TextPrimary;
+            _lblHeaderStatus.AutoSize = true;
+            _lblHeaderStatus.Location = new Point(32, 4);
 
             _lblHeaderSub = Theme.CreateLabel("Aguardando Docker e Google Drive", Theme.FontSmall, Theme.TextMuted);
-            _lblHeaderSub.Location = new Point(24, 19);
+            _lblHeaderSub.AutoSize = false;
+            _lblHeaderSub.AutoEllipsis = true;
+            _lblHeaderSub.Location = new Point(32, 23);
+            _lblHeaderSub.Size = new Size(300, 18);
+            _lblHeaderSub.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
-            statusPanel.Controls.Add(_statusDot);
-            statusPanel.Controls.Add(_lblHeaderStatus);
-            statusPanel.Controls.Add(_lblHeaderSub);
+            statusBox.Controls.Add(_statusDot);
+            statusBox.Controls.Add(_lblHeaderStatus);
+            statusBox.Controls.Add(_lblHeaderSub);
+            statusPanel.Controls.Add(statusBox);
+            statusPanel.Resize += delegate
+            {
+                statusBox.Width = Math.Max(220, statusPanel.Width - 6);
+                _lblHeaderSub.Width = Math.Max(160, statusBox.Width - 40);
+            };
 
             FlowLayoutPanel pillsFlow = new FlowLayoutPanel();
             pillsFlow.Dock = DockStyle.Right;
+            pillsFlow.BackColor = Color.Transparent;
             pillsFlow.AutoSize = true;
             pillsFlow.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             pillsFlow.FlowDirection = FlowDirection.LeftToRight;
             pillsFlow.WrapContents = false;
             pillsFlow.Margin = new Padding(0);
-            pillsFlow.Padding = new Padding(0);
+            pillsFlow.Padding = new Padding(0, 6, 0, 0);
 
-            _btnPlayitPill = Theme.CreateButton("Playit: Offline", Theme.BgElevated, Theme.Cyan);
+            _btnPlayitPill = Theme.CreateButton("Playit: Offline", Color.FromArgb(34, 38, 45), Theme.Cyan);
             _btnPlayitPill.Size = new Size(156, 32);
             _btnPlayitPill.Font = Theme.FontSmall;
             _btnPlayitPill.Margin = new Padding(4, 0, 4, 0);
@@ -602,7 +650,7 @@ namespace MineSyncApp.UI
             _lblResourcesPill = CreatePillLabel("CPU/RAM: —", 125);
             _lblLockPill = CreatePillLabel("Trava: —", 120);
 
-            _btnSoundToggle = Theme.CreateButton("Som: ON", Theme.BgElevated, Theme.Emerald);
+            _btnSoundToggle = Theme.CreateButton("Som: ON", Color.FromArgb(34, 38, 45), Theme.Emerald);
             _btnSoundToggle.Size = new Size(74, 32);
             _btnSoundToggle.Font = Theme.FontSmall;
             _btnSoundToggle.Margin = new Padding(4, 0, 4, 0);
@@ -613,7 +661,7 @@ namespace MineSyncApp.UI
                 _btnSoundToggle.ForeColor = _soundEnabled ? Theme.Emerald : Theme.TextMuted;
             };
 
-            Button btnRefreshTop = Theme.CreateButton("Atualizar", Theme.BgElevated, Theme.TextPrimary);
+            Button btnRefreshTop = Theme.CreateButton("Atualizar", Color.FromArgb(34, 38, 45), Theme.Gold);
             btnRefreshTop.Size = new Size(80, 32);
             btnRefreshTop.Font = Theme.FontSmall;
             btnRefreshTop.Margin = new Padding(4, 0, 0, 0);
@@ -628,8 +676,8 @@ namespace MineSyncApp.UI
             topBar.Controls.Add(statusPanel);
             topBar.Controls.Add(pillsFlow);
 
-            // Content host
-            _contentHost = new Panel();
+            // Content host (Authentic Minecraft Deepslate Stone Background!)
+            _contentHost = new MinecraftSurfacePanel(MinecraftTextures.DeepslateBg, false);
             _contentHost.Dock = DockStyle.Fill;
             _contentHost.BackColor = Theme.BgBase;
             _contentHost.Padding = new Padding(14);
@@ -640,6 +688,13 @@ namespace MineSyncApp.UI
             _tabBackups = BuildBackupsTab();
             _tabHistory = BuildHistoryTab();
             _tabConfig = BuildConfigTab();
+
+            ApplyTransparentContainers(_tabDashboard);
+            ApplyTransparentContainers(_tabConsole);
+            ApplyTransparentContainers(_tabPlayers);
+            ApplyTransparentContainers(_tabBackups);
+            ApplyTransparentContainers(_tabHistory);
+            ApplyTransparentContainers(_tabConfig);
 
             _contentHost.Controls.Add(_tabDashboard);
             _contentHost.Controls.Add(_tabConsole);
@@ -654,14 +709,30 @@ namespace MineSyncApp.UI
             this.Controls.Add(_sidebarPanel);
         }
 
+        private void ApplyTransparentContainers(Control root)
+        {
+            if (root == null) return;
+            if (root is TableLayoutPanel || root is FlowLayoutPanel || root is CheckBox)
+            {
+                root.BackColor = Color.Transparent;
+            }
+            else if (root.GetType() == typeof(Panel) && root != _statusDot)
+            {
+                root.BackColor = Color.Transparent;
+            }
+            foreach (Control child in root.Controls)
+            {
+                ApplyTransparentContainers(child);
+            }
+        }
+
         private void AddNavButton(string key, string label, int top)
         {
-            Button btn = new Button();
-            btn.Text = "  " + label;
+            StyledButton btn = new StyledButton(Color.FromArgb(36, 40, 47), Theme.TextMuted);
+            btn.Text = label;
             btn.UseMnemonic = false;
-            btn.TextAlign = ContentAlignment.MiddleLeft;
             btn.Location = new Point(12, top);
-            btn.Size = new Size(196, 38);
+            btn.Size = new Size(194, 38);
             btn.FlatStyle = FlatStyle.Flat;
             btn.FlatAppearance.BorderSize = 0;
             btn.Font = Theme.FontBold;
@@ -680,8 +751,8 @@ namespace MineSyncApp.UI
             lbl.Size = new Size(width, 32);
             lbl.Margin = new Padding(4, 0, 4, 0);
             lbl.TextAlign = ContentAlignment.MiddleCenter;
-            lbl.BackColor = Theme.BgElevated;
-            lbl.ForeColor = Theme.TextMuted;
+            lbl.BackColor = Color.FromArgb(205, 16, 18, 22);
+            lbl.ForeColor = Theme.Gold;
             lbl.Font = Theme.FontSmall;
             lbl.BorderStyle = BorderStyle.FixedSingle;
             return lbl;
@@ -693,8 +764,20 @@ namespace MineSyncApp.UI
             foreach (KeyValuePair<string, Button> kv in _navButtons)
             {
                 bool active = kv.Key == key;
-                kv.Value.BackColor = active ? Color.FromArgb(16, 65, 50) : Theme.BgSidebar;
-                kv.Value.ForeColor = active ? Theme.Emerald : Theme.TextMuted;
+                StyledButton sb = kv.Value as StyledButton;
+                if (sb != null)
+                {
+                    sb.ActiveBackColor = active ? Theme.EmeraldDark : Color.FromArgb(36, 40, 47);
+                    sb.ActiveForeColor = active ? Color.White : Theme.TextMuted;
+                    sb.BackColor = sb.ActiveBackColor;
+                    sb.ForeColor = sb.ActiveForeColor;
+                    sb.Invalidate();
+                }
+                else
+                {
+                    kv.Value.BackColor = active ? Theme.EmeraldDark : Color.FromArgb(36, 40, 47);
+                    kv.Value.ForeColor = active ? Color.White : Theme.TextMuted;
+                }
             }
 
             _tabDashboard.Visible = (key == "dashboard");
@@ -922,8 +1005,8 @@ namespace MineSyncApp.UI
             _txtDashPlayitIp = Theme.CreateTextBox(true);
             _txtDashPlayitIp.Text = ServerConfig.DefaultPlayitAddress;
             _txtDashPlayitIp.Font = Theme.FontMono;
-            _txtDashPlayitIp.ForeColor = Theme.Cyan;
-            _txtDashPlayitIp.BackColor = Color.FromArgb(13, 20, 32);
+            _txtDashPlayitIp.ForeColor = Theme.Gold;
+            _txtDashPlayitIp.BackColor = Theme.InputSurface;
             _txtDashPlayitIp.Dock = DockStyle.Fill;
             _txtDashPlayitIp.Margin = new Padding(0, 2, 6, 2);
 
@@ -1187,6 +1270,45 @@ namespace MineSyncApp.UI
 
         private Panel BuildPlayersTab()
         {
+            TableLayoutPanel root = new TableLayoutPanel();
+            root.Dock = DockStyle.Fill;
+            root.ColumnCount = 1;
+            root.RowCount = 3;
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 36f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 272f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            ShadowLabel lblAwardsHeader = new ShadowLabel();
+            lblAwardsHeader.Text = "Prêmios do Servidor — Hall da Fama";
+            lblAwardsHeader.Font = Theme.FontTitle;
+            lblAwardsHeader.ForeColor = Color.White;
+            lblAwardsHeader.DrawUnderline = true;
+            lblAwardsHeader.Dock = DockStyle.Fill;
+            lblAwardsHeader.TextAlign = ContentAlignment.MiddleCenter;
+
+            TableLayoutPanel awardsGrid = new TableLayoutPanel();
+            awardsGrid.Dock = DockStyle.Fill;
+            awardsGrid.Margin = new Padding(0, 2, 0, 10);
+            awardsGrid.ColumnCount = 3;
+            awardsGrid.RowCount = 3;
+            awardsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
+            awardsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
+            awardsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34f));
+            awardsGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 33.33f));
+            awardsGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 33.33f));
+            awardsGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 33.34f));
+
+            _awardCards.Clear();
+            for (int i = 0; i < 9; i++)
+            {
+                AwardCardPanel aw = new AwardCardPanel();
+                aw.Dock = DockStyle.Fill;
+                aw.Margin = new Padding(4);
+                aw.AwardTitle = "Carregando...";
+                _awardCards.Add(aw);
+                awardsGrid.Controls.Add(aw, i % 3, i / 3);
+            }
+
             CardPanel card = new CardPanel();
             card.Dock = DockStyle.Fill;
 
@@ -1194,12 +1316,12 @@ namespace MineSyncApp.UI
             layout.Dock = DockStyle.Fill;
             layout.ColumnCount = 1;
             layout.RowCount = 4;
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54f));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26f));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 50f));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24f));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48f));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46f));
 
-            _lblPlayersSummary = Theme.CreateLabel("Carregando...", Theme.FontBase, Theme.TextMuted);
+            _lblPlayersSummary = Theme.CreateLabel("Carregando...", Theme.FontBase, Theme.Gold);
             _lblPlayersSummary.Dock = DockStyle.Fill;
 
             _gridPlayers = new DataGridView();
@@ -1268,7 +1390,7 @@ namespace MineSyncApp.UI
                 await RunPlayerActionAsync("kick", p, "Expulso pelo painel administrativo");
             };
 
-            Button btnRefreshP = Theme.CreateButton("Atualizar", Theme.BgElevated, Theme.TextPrimary);
+            Button btnRefreshP = Theme.CreateButton("Atualizar", Theme.BgElevated, Theme.Gold);
             btnRefreshP.Size = new Size(96, 34);
             btnRefreshP.Click += async delegate { await RefreshPlayersTabAsync(); };
 
@@ -1279,12 +1401,16 @@ namespace MineSyncApp.UI
             actionBar.Controls.Add(btnKick);
             actionBar.Controls.Add(btnRefreshP);
 
-            layout.Controls.Add(Theme.CreateCardHeader("Jogadores & Estatísticas do Mundo", "Dados reais lidos de usercache, ops, whitelist e world/players/stats", null), 0, 0);
+            layout.Controls.Add(Theme.CreateCardHeader("Jogadores & Administração", "Dados reais de usercache, ops, whitelist e world/players/stats", null), 0, 0);
             layout.Controls.Add(_lblPlayersSummary, 0, 1);
             layout.Controls.Add(_gridPlayers, 0, 2);
             layout.Controls.Add(actionBar, 0, 3);
             card.Controls.Add(layout);
-            return card;
+
+            root.Controls.Add(lblAwardsHeader, 0, 0);
+            root.Controls.Add(awardsGrid, 0, 1);
+            root.Controls.Add(card, 0, 2);
+            return root;
         }
 
         private Panel BuildBackupsTab()
@@ -2774,6 +2900,37 @@ namespace MineSyncApp.UI
                     p.BlocksMined.ToString("N0"),
                     p.DistanceKm + " km"
                 );
+            }
+
+            // Populate FezzyCraft-style Awards Hall of Fame
+            List<WorldAward> awards = PlayerAndBackupService.ComputeWorldAwards(_cachedPlayers);
+            for (int i = 0; i < _awardCards.Count && i < awards.Count; i++)
+            {
+                AwardCardPanel card = _awardCards[i];
+                WorldAward aw = awards[i];
+                card.AwardTitle = aw.Title;
+                card.WinnerName = aw.WinnerName;
+                card.StatPrefix = aw.StatPrefix;
+                card.StatValue = aw.StatValue;
+                card.AvatarImage = MinecraftAvatarCache.GetCachedOrDefault(aw.WinnerName);
+                card.Invalidate();
+
+                if (!string.IsNullOrWhiteSpace(aw.WinnerName))
+                {
+                    AwardCardPanel targetCard = card;
+                    string winnerNick = aw.WinnerName;
+                    var _avTask = LoadAwardAvatarAsync(targetCard, winnerNick);
+                }
+            }
+        }
+
+        private async Task LoadAwardAvatarAsync(AwardCardPanel card, string nick)
+        {
+            Image img = await MinecraftAvatarCache.FetchAvatarAsync(nick);
+            if (!this.IsDisposed && card != null && !card.IsDisposed && img != null && string.Equals(card.WinnerName, nick, StringComparison.OrdinalIgnoreCase))
+            {
+                card.AvatarImage = img;
+                card.Invalidate();
             }
         }
 

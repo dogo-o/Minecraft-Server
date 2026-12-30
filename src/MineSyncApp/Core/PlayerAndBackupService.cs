@@ -28,12 +28,33 @@ namespace MineSyncApp.Core
         public long BlocksMined { get; set; }
         public long ItemsCrafted { get; set; }
         public double DistanceKm { get; set; }
+        public double ElytraKm { get; set; }
+        public long DamageDealt { get; set; }
+        public long RareOresMined { get; set; }
+        public long ArrowsShot { get; set; }
+        public long TntCrafted { get; set; }
 
         public PlayerInfo()
         {
             Uuid = "";
             Name = "";
             PlayTimeFormatted = "0m";
+        }
+    }
+
+    public class WorldAward
+    {
+        public string Title { get; set; }
+        public string WinnerName { get; set; }
+        public string StatPrefix { get; set; }
+        public string StatValue { get; set; }
+
+        public WorldAward()
+        {
+            Title = "";
+            WinnerName = "";
+            StatPrefix = "";
+            StatValue = "";
         }
     }
 
@@ -202,31 +223,96 @@ namespace MineSyncApp.Core
                         player.Deaths = GetLong(custom, "minecraft:deaths");
                         player.MobKills = GetLong(custom, "minecraft:mob_kills");
 
+                        long aviateCm = GetLong(custom, "minecraft:aviate_one_cm");
                         long distCm =
                             GetLong(custom, "minecraft:walk_one_cm") +
                             GetLong(custom, "minecraft:sprint_one_cm") +
-                            GetLong(custom, "minecraft:aviate_one_cm") +
+                            aviateCm +
                             GetLong(custom, "minecraft:boat_one_cm") +
                             GetLong(custom, "minecraft:swim_one_cm");
                         player.DistanceKm = Math.Round(distCm / 100000.0, 1);
+                        player.ElytraKm = Math.Round(aviateCm / 100000.0, 1);
+                        player.DamageDealt = GetLong(custom, "minecraft:damage_dealt") / 10;
                     }
                 }
 
                 object minedObj;
                 if (stats.TryGetValue("minecraft:mined", out minedObj))
                 {
-                    player.BlocksMined = SumDictValues(minedObj as Dictionary<string, object>);
+                    Dictionary<string, object> mined = minedObj as Dictionary<string, object>;
+                    player.BlocksMined = SumDictValues(mined);
+                    player.RareOresMined =
+                        GetLong(mined, "minecraft:diamond_ore") +
+                        GetLong(mined, "minecraft:deepslate_diamond_ore") +
+                        GetLong(mined, "minecraft:ancient_debris");
                 }
 
                 object craftedObj;
                 if (stats.TryGetValue("minecraft:crafted", out craftedObj))
                 {
-                    player.ItemsCrafted = SumDictValues(craftedObj as Dictionary<string, object>);
+                    Dictionary<string, object> crafted = craftedObj as Dictionary<string, object>;
+                    player.ItemsCrafted = SumDictValues(crafted);
+                    player.TntCrafted = GetLong(crafted, "minecraft:tnt");
+                }
+
+                object usedObj;
+                if (stats.TryGetValue("minecraft:used", out usedObj))
+                {
+                    Dictionary<string, object> used = usedObj as Dictionary<string, object>;
+                    player.ArrowsShot = GetLong(used, "minecraft:bow");
                 }
             }
             catch
             {
             }
+        }
+
+        public static List<WorldAward> ComputeWorldAwards(List<PlayerInfo> players)
+        {
+            List<WorldAward> list = new List<WorldAward>();
+            if (players == null) players = new List<PlayerInfo>();
+
+            list.Add(PickAward(players, "Veterano", "Tempo jogado:", delegate(PlayerInfo p) { return p.PlayTimeTicks; }, delegate(PlayerInfo p) { return p.PlayTimeFormatted; }));
+            list.Add(PickAward(players, "Caçador", "Mobs mortos:", delegate(PlayerInfo p) { return p.MobKills; }, delegate(PlayerInfo p) { return p.MobKills.ToString("N0"); }));
+            list.Add(PickAward(players, "Minerador", "Blocos minerados:", delegate(PlayerInfo p) { return p.BlocksMined; }, delegate(PlayerInfo p) { return p.BlocksMined.ToString("N0"); }));
+            list.Add(PickAward(players, "Arqueólogo", "Diamantes & Debris:", delegate(PlayerInfo p) { return p.RareOresMined; }, delegate(PlayerInfo p) { return p.RareOresMined.ToString("N0"); }));
+            list.Add(PickAward(players, "Aviador", "Voo de Elytra:", delegate(PlayerInfo p) { return (long)Math.Round(p.ElytraKm * 10.0); }, delegate(PlayerInfo p) { return p.ElytraKm.ToString("0.0") + " km"; }));
+            list.Add(PickAward(players, "Artesão", "Itens criados:", delegate(PlayerInfo p) { return p.ItemsCrafted; }, delegate(PlayerInfo p) { return p.ItemsCrafted.ToString("N0"); }));
+            list.Add(PickAward(players, "Explorador", "Distância total:", delegate(PlayerInfo p) { return (long)Math.Round(p.DistanceKm * 10.0); }, delegate(PlayerInfo p) { return p.DistanceKm.ToString("0.0") + " km"; }));
+            list.Add(PickAward(players, "Berserk!", "Dano causado:", delegate(PlayerInfo p) { return p.DamageDealt; }, delegate(PlayerInfo p) { return p.DamageDealt.ToString("N0"); }));
+            list.Add(PickAward(players, "Sobrevivente?", "Total de mortes:", delegate(PlayerInfo p) { return p.Deaths; }, delegate(PlayerInfo p) { return p.Deaths.ToString("N0"); }));
+            return list;
+        }
+
+        private static WorldAward PickAward(
+            List<PlayerInfo> players,
+            string title,
+            string statPrefix,
+            Func<PlayerInfo, long> scoreFn,
+            Func<PlayerInfo, string> formatFn)
+        {
+            WorldAward award = new WorldAward();
+            award.Title = title;
+            award.StatPrefix = statPrefix;
+
+            PlayerInfo best = null;
+            long bestScore = 0;
+            foreach (PlayerInfo p in players)
+            {
+                long sc = scoreFn(p);
+                if (sc > bestScore)
+                {
+                    bestScore = sc;
+                    best = p;
+                }
+            }
+
+            if (best != null && bestScore > 0)
+            {
+                award.WinnerName = best.Name;
+                award.StatValue = formatFn(best);
+            }
+            return award;
         }
 
         public async Task<List<PlayerInfo>> GetPlayersAsync(bool queryOnlineRcon)

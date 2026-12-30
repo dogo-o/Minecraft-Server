@@ -75,20 +75,24 @@ namespace MineSyncApp.UI
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 62f));
 
-            // Header
-            Panel header = new Panel();
+            // Header (Grass + Dirt Banner)
+            MinecraftSurfacePanel header = new MinecraftSurfacePanel(MinecraftTextures.GrassDirtBanner, true);
             header.Dock = DockStyle.Fill;
-            header.BackColor = Theme.BgSidebar;
             header.Padding = new Padding(20, 14, 20, 12);
-            header.Paint += delegate(object s, PaintEventArgs e)
-            {
-                e.Graphics.DrawLine(new Pen(Theme.Border), 0, header.Height - 1, header.Width, header.Height - 1);
-            };
 
-            Label lblTitle = Theme.CreateLabel("Configuração Inicial do Servidor", Theme.FontBrand, Theme.Emerald);
+            ShadowLabel lblTitle = new ShadowLabel();
+            lblTitle.Text = "Configuração Inicial do Servidor";
+            lblTitle.Font = Theme.FontBrand;
+            lblTitle.ForeColor = Color.White;
+            lblTitle.AutoSize = true;
             lblTitle.Location = new Point(20, 12);
-            Label lblSub = Theme.CreateLabel("Escolha um preset para o seu PC e ajuste as opções essenciais antes de começar (você pode mudar tudo depois).", Theme.FontSmall, Theme.TextMuted);
-            lblSub.Location = new Point(20, 42);
+
+            ShadowLabel lblSub = new ShadowLabel();
+            lblSub.Text = "Escolha um preset para o seu PC e ajuste as opções essenciais antes de começar.";
+            lblSub.Font = Theme.FontSmall;
+            lblSub.ForeColor = Theme.Gold;
+            lblSub.AutoSize = true;
+            lblSub.Location = new Point(20, 44);
             header.Controls.Add(lblTitle);
             header.Controls.Add(lblSub);
 
